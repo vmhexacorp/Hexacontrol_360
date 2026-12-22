@@ -3,7 +3,7 @@ import { api } from './client'
 import type {
   AdvisorRequest, AdvisorResult, ApprovalPackage, ChatRequest, ChatResponse, AuditEvent, Conflict, ConnectorHealth, Decision,
   AdvisorSuggestion, DecisionResult, Finding, ImpactPreview, Plan, PolicyDraft, Posture, ReadinessReport,
-  ScenarioCatalogue, Tenant, Workload, AuditVerification, ChangeDecisionResult, ChangeRequest, ChangeRequestView, SubmitChange,
+  EntityType, LookupResponse, ScenarioCatalogue, Tenant, Workload, AuditVerification, ChangeDecisionResult, ChangeRequest, ChangeRequestView, SubmitChange,
 } from './types'
 
 export const useTenant = () => useQuery({ queryKey: ['tenant'], queryFn: () => api.get<Tenant>('/tenant') })
@@ -15,6 +15,14 @@ export const useWorkloadFindings = (w: Workload | undefined) =>
 export const useScenarios = () => useQuery({ queryKey: ['scenarios'], queryFn: () => api.get<ScenarioCatalogue>('/scenarios') })
 export const useAnalyse = () => useMutation({ mutationFn: (r: AdvisorRequest) => api.post<AdvisorResult>('/advisor/analyse', r) })
 export const useAdvisorSuggestions = () => useQuery({ queryKey: ['advisor-suggestions'], queryFn: () => api.get<AdvisorSuggestion[]>('/advisor/suggestions') })
+export const useLookup = (type: EntityType, q: string) =>
+  useQuery({
+    queryKey: ['lookup', type, q],
+    queryFn: () => api.get<LookupResponse>(`/advisor/lookup?type=${type}&q=${encodeURIComponent(q)}`),
+    enabled: q.length >= 2,
+    retry: false,
+    staleTime: 30_000,
+  })
 export const useAdvisorChat = () => useMutation({ mutationFn: (r: ChatRequest) => api.post<ChatResponse>('/advisor/chat', r) })
 export const usePolicyDraft = () => useMutation({ mutationFn: (r: AdvisorRequest) => api.post<PolicyDraft>('/advisor/policy-draft', r) })
 export const useImpactPreview = () => useMutation({ mutationFn: (r: AdvisorRequest) => api.post<ImpactPreview>('/advisor/impact-preview', r) })

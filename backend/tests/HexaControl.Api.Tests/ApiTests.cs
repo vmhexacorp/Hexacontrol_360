@@ -20,16 +20,30 @@ public class HexaFactory : WebApplicationFactory<Program>
         builder.UseEnvironment(Env);
         // UseSetting is visible to Program.cs's top-level config reads; AddInMemoryCollection is applied too late for those.
         builder.UseSetting("Auth:Mode", "Dev");
+        // One audit file per test host. Read at service registration, before AddInMemoryCollection applies, so hosts running in parallel shared one file and raced.
+        builder.UseSetting("Audit:Path", Path.Combine(Path.GetTempPath(), $"hc-api-audit-{Guid.NewGuid():N}.jsonl"));
+        builder.UseSetting("AdvisorLlm:Mode", "Deterministic"); // read by Program.cs at startup; keeps tests off the real model
         builder.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Auth:Mode"] = "Dev",
             ["Auth:DevDefaultRole"] = "", // anonymous unless a test sends X-Dev-Role
+            ["AdvisorLlm:Mode"] = "Deterministic", // never call the real model from tests, whatever appsettings.Development.json or user-secrets say
             ["Audit:Path"] = Path.Combine(Path.GetTempPath(), $"hc-api-audit-{Guid.NewGuid():N}.jsonl"),
         }));
     }
 }
 
 public sealed class ProductionFactory : HexaFactory { protected override string Env => "Production"; }
+
+/// <summary>Switches user-level evidence on (decision D1), with the demo directory and invented sign-ins (Connectors:Mode=Mock).</summary>
+public sealed class UserLevelFactory : HexaFactory
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting("Advisor:UserLevelEvidence", "true");
+    }
+}
 
 public class ApiTests(HexaFactory factory) : IClassFixture<HexaFactory>
 {
@@ -166,6 +180,29 @@ public class ApiTests(HexaFactory factory) : IClassFixture<HexaFactory>
     }
 
     [Fact]
+    public async Task Chat_returns_the_answer_card_alongside_the_old_fields()
+    {
+        var r = await Send("Viewer", HttpMethod.Post, "/api/advisor/chat", new { message = "Protect Finance documents from public AI websites", scope = "finance" });
+        var a = JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.GetProperty("answer");
+        Assert.Equal("CHANGE_DRAFT", a.GetProperty("requestType").GetString());
+        Assert.Equal("answered", a.GetProperty("status").GetString());
+        Assert.True(a.GetProperty("evidence").GetArrayLength() > 0);
+    }
+
+    [Fact]
+    public async Task User_level_question_is_403_for_Viewer_and_unsupported_for_Consultant()
+    {
+        var q = new { message = "Which licences are assigned to Finance?" };
+        var viewer = await Send("Viewer", HttpMethod.Post, "/api/advisor/chat", q);
+        Assert.Equal(HttpStatusCode.Forbidden, viewer.StatusCode);
+        var consultant = await Send("Consultant", HttpMethod.Post, "/api/advisor/chat", q);
+        Assert.Equal(HttpStatusCode.OK, consultant.StatusCode);
+        var a = JsonDocument.Parse(await consultant.Content.ReadAsStringAsync()).RootElement.GetProperty("answer");
+        Assert.Equal("TENANT_QUERY", a.GetProperty("requestType").GetString());
+        Assert.Equal("unsupported", a.GetProperty("status").GetString());
+    }
+
+    [Fact]
     public async Task Chat_unsupported_text_lists_scenarios_and_empty_message_is_400()
     {
         var ok = await Send("Viewer", HttpMethod.Post, "/api/advisor/chat", new { message = "Wipe all devices" });
@@ -240,3 +277,208 @@ public class ApiTests(HexaFactory factory) : IClassFixture<HexaFactory>
     }
 }
 
+
+
+public class UserLevelApiTests(UserLevelFactory on, HexaFactory off) : IClassFixture<UserLevelFactory>, IClassFixture<HexaFactory>
+{
+    private static Task<HttpResponseMessage> Send(HexaFactory f, string? role, HttpMethod method, string url, object? body = null)
+    {
+        var req = new HttpRequestMessage(method, url);
+        if (role is not null) req.Headers.Add("X-Dev-Role", role);
+        if (body is not null) req.Content = JsonContent.Create(body);
+        return f.CreateClient().SendAsync(req);
+    }
+
+    [Fact]
+    public async Task Lookup_is_Consultant_only_and_off_by_default()
+    {
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(on, "Viewer", HttpMethod.Get, "/api/advisor/lookup?type=user&q=alex")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(on, null, HttpMethod.Get, "/api/advisor/lookup?type=user&q=alex")).StatusCode);
+        var flagOff = await Send(off, "Consultant", HttpMethod.Get, "/api/advisor/lookup?type=user&q=alex");
+        Assert.Equal(HttpStatusCode.Forbidden, flagOff.StatusCode);
+        Assert.Contains("switched off", await flagOff.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("type=user&q=a")]
+    [InlineData("type=folder&q=alex")]
+    [InlineData("type=user&q=x%27%20or%201%20eq%201%3B")]
+    public async Task Lookup_rejects_bad_input(string query) =>
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(on, "Consultant", HttpMethod.Get, "/api/advisor/lookup?" + query)).StatusCode);
+
+    [Fact]
+    public async Task Lookup_finds_the_invented_people()
+    {
+        var r = await Send(on, "Consultant", HttpMethod.Get, "/api/advisor/lookup?type=user&q=alex");
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var items = JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.GetProperty("items");
+        Assert.Equal("Alex Example", items[0].GetProperty("label").GetString());
+    }
+
+    [Fact]
+    public async Task Sign_in_investigation_works_end_to_end_and_the_audit_has_no_names()
+    {
+        var body = new
+        {
+            message = "Why could @Alex Example not sign in to Teams yesterday?",
+            scope = "finance", mode = "audit-warn-block", timeZone = "Asia/Kolkata",
+            picked = new[] { new { type = "user", id = "11111111-1111-4111-8111-111111111111", label = "Alex Example" } },
+        };
+        var r = await Send(on, "Consultant", HttpMethod.Post, "/api/advisor/chat", body);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var a = JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.GetProperty("answer");
+        Assert.Equal("INVESTIGATION", a.GetProperty("requestType").GetString());
+        Assert.Equal("confirmed", a.GetProperty("confidence").GetString());
+        Assert.Contains("compliant device", a.GetProperty("headline").GetString());
+        Assert.Contains(a.GetProperty("blocks").EnumerateArray(), b => b.GetProperty("kind").GetString() == "Timeline" && b.GetProperty("timeline").GetArrayLength() == 3);
+
+        var audit = await (await Send(on, "Consultant", HttpMethod.Get, "/api/audit")).Content.ReadAsStringAsync();
+        Assert.Contains("investigation", audit);
+        Assert.DoesNotContain("Alex", audit);
+        Assert.DoesNotContain("11111111-1111-4111", audit);
+    }
+
+    private static Task<HttpResponseMessage> As(HexaFactory f, string role, string user, HttpMethod m, string url, object? body = null)
+    {
+        var req = new HttpRequestMessage(m, url);
+        req.Headers.Add("X-Dev-Role", role); req.Headers.Add("X-Dev-User", user);
+        if (body is not null) req.Content = JsonContent.Create(body);
+        return f.CreateClient().SendAsync(req);
+    }
+
+    private static readonly object FinanceLicences = new
+    {
+        message = "Which licences are assigned to @Finance Example?", scope = "finance", mode = "audit-warn-block",
+        picked = new[] { new { type = "group", id = "33333333-3333-4333-8333-333333333333", label = "Finance Example" } },
+    };
+
+    private async Task<string> AskLicences(string user)
+    {
+        var r = await As(on, "Consultant", user, HttpMethod.Post, "/api/advisor/chat", FinanceLicences);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var a = JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.GetProperty("answer");
+        Assert.Equal("TENANT_QUERY", a.GetProperty("requestType").GetString());
+        Assert.Contains("7 of 8 people", a.GetProperty("headline").GetString());
+        return a.GetProperty("exportId").GetString()!;
+    }
+
+    [Fact]
+    public async Task Licence_export_is_a_csv_download_of_your_own_answer_and_is_audited()
+    {
+        var id = await AskLicences("anna");
+        var r = await As(on, "Consultant", "anna", HttpMethod.Get, $"/api/advisor/answers/{id}/export?format=csv");
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.StartsWith("text/csv", r.Content.Headers.ContentType!.ToString());
+        Assert.Contains("licences-", r.Content.Headers.ContentDisposition!.FileName);
+        Assert.Contains("no-store", r.Headers.CacheControl!.ToString());
+        var bytes = await r.Content.ReadAsByteArrayAsync();
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);                 // BOM so Excel reads UTF-8
+        var csv = System.Text.Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
+        Assert.StartsWith("Name,Sign-in name,Account,Licences,Turned-off parts,Note\r\n", csv);
+        Assert.Equal(9, csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length);   // header + 8 people
+
+        var audit = await (await As(on, "Consultant", "anna", HttpMethod.Get, "/api/audit")).Content.ReadAsStringAsync();
+        Assert.Contains("\"export\"", audit); Assert.Contains("\"lookup\"", audit);
+        Assert.DoesNotContain("Finance", audit); Assert.DoesNotContain("example.com", audit);
+    }
+
+    [Fact]
+    public async Task Nobody_can_download_or_page_someone_elses_answer()
+    {
+        var id = await AskLicences("carol");
+        Assert.Equal(HttpStatusCode.NotFound, (await As(on, "Consultant", "dave", HttpMethod.Get, $"/api/advisor/answers/{id}/export")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await As(on, "Consultant", "dave", HttpMethod.Get, $"/api/advisor/answers/{id}/rows?offset=0")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await As(on, "Consultant", "carol", HttpMethod.Get, $"/api/advisor/answers/{id}/rows?offset=0")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Export_and_rows_are_Consultant_only_and_reject_bad_input()
+    {
+        var id = await AskLicences("erin");
+        Assert.Equal(HttpStatusCode.Forbidden, (await As(on, "Viewer", "erin", HttpMethod.Get, $"/api/advisor/answers/{id}/export")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await As(on, "Viewer", "erin", HttpMethod.Get, $"/api/advisor/answers/{id}/rows")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await As(on, "Consultant", "erin", HttpMethod.Get, $"/api/advisor/answers/{id}/export?format=xlsx")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await As(on, "Consultant", "erin", HttpMethod.Get, "/api/advisor/answers/not-an-id/export")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await As(off, "Consultant", "erin", HttpMethod.Get, $"/api/advisor/answers/{id}/export")).StatusCode);   // flag off
+    }
+
+    [Fact]
+    public async Task Rows_returns_the_requested_page_and_the_total()
+    {
+        var id = await AskLicences("frank");
+        var r = await As(on, "Consultant", "frank", HttpMethod.Get, $"/api/advisor/answers/{id}/rows?offset=5");
+        var root = JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal(8, root.GetProperty("total").GetInt32());
+        Assert.Equal(3, root.GetProperty("rows").GetArrayLength());
+        Assert.Equal(5, root.GetProperty("offset").GetInt32());
+    }
+
+    [Fact]
+    public async Task Windows_compliance_report_end_to_end_with_csv_that_matches_the_filter_and_an_audit_without_names()
+    {
+        object Body(string text, object? ctx = null) => new { message = text, scope = "finance", mode = "audit-warn-block", context = ctx, previousType = ctx is null ? null : "REPORT" };
+        var r = await As(on, "Consultant", "gina", HttpMethod.Post, "/api/advisor/chat", Body("Generate Windows Intune compliance report"));
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var a = JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.GetProperty("answer");
+        Assert.Equal("REPORT", a.GetProperty("requestType").GetString());
+        Assert.Contains("12 Windows devices", a.GetProperty("headline").GetString());
+        Assert.Equal("devices", a.GetProperty("context").GetProperty("topic").GetString());
+
+        var f = await As(on, "Consultant", "gina", HttpMethod.Post, "/api/advisor/chat",
+            Body("Show only non-compliant devices", new { topic = "devices", filter = "" }));
+        var fa = JsonDocument.Parse(await f.Content.ReadAsStringAsync()).RootElement.GetProperty("answer");
+        var id = fa.GetProperty("exportId").GetString();
+
+        var csvRes = await As(on, "Consultant", "gina", HttpMethod.Get, $"/api/advisor/answers/{id}/export?format=csv");
+        Assert.Equal(HttpStatusCode.OK, csvRes.StatusCode);
+        Assert.Matches(@"^windows-compliance-\d{8}\.csv$", csvRes.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
+        var csv = await csvRes.Content.ReadAsStringAsync();
+        Assert.Equal(3, csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length);         // header + 2 non-compliant
+
+        var audit = await (await As(on, "Consultant", "gina", HttpMethod.Get, "/api/audit")).Content.ReadAsStringAsync();
+        Assert.DoesNotContain("LAPTOP", audit); Assert.DoesNotContain("example.com", audit);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await As(on, "Consultant", "hugo", HttpMethod.Get, $"/api/advisor/answers/{id}/export")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await As(on, "Viewer", "gina", HttpMethod.Post, "/api/advisor/chat", Body("Generate Windows Intune compliance report"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Block_a_website_flow_works_for_any_role_and_the_domain_travels_into_the_approval_package()
+    {
+        static object Body(string text, object? ctx = null) => new { message = text, scope = "finance", mode = "audit-warn-block", context = ctx, previousType = ctx is null ? null : "CHANGE_DRAFT" };
+        async Task<JsonElement> Say(string role, string text, object? ctx = null)
+        {
+            var r = await Send(off, role, HttpMethod.Post, "/api/advisor/chat", Body(text, ctx));
+            Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+            return JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.GetProperty("answer");
+        }
+        var q1 = await Say("Viewer", "Block example.com");                                       // not user-level: a Viewer may use it, with the flag off
+        Assert.Equal("needs_clarification", q1.GetProperty("status").GetString());
+        var ctx1 = JsonSerializer.Deserialize<object>(q1.GetProperty("context").GetRawText());
+        var q2 = await Say("Viewer", "Finance users · 126", ctx1);
+        var q3 = await Say("Viewer", "Stop people opening it", JsonSerializer.Deserialize<object>(q2.GetProperty("context").GetRawText()));
+        var done = await Say("Viewer", "Audit only", JsonSerializer.Deserialize<object>(q3.GetProperty("context").GetRawText()));
+        var policy = done.GetProperty("blocks").EnumerateArray().Single(b => b.GetProperty("kind").GetString() == "PolicyDraft").GetProperty("policy");
+        Assert.Equal("PA-11", policy.GetProperty("scenarioId").GetString());
+        Assert.Equal("example.com", policy.GetProperty("target").GetString());
+
+        // The draft, impact and submit calls take the domain from the request and validate it again on the server.
+        var draft = await Send(off, "Viewer", HttpMethod.Post, "/api/advisor/policy-draft", new { scenarioId = "PA-11", scope = "finance", mode = "audit-only", target = "example.com" });
+        Assert.Contains("Block example.com", await draft.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(off, "Viewer", HttpMethod.Post, "/api/advisor/policy-draft", new { scenarioId = "PA-11", scope = "finance", mode = "audit-only" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(off, "Consultant", HttpMethod.Post, "/api/changes", new { scenarioId = "PA-11", scope = "finance", mode = "audit-only", target = "x;y" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(off, "Viewer", HttpMethod.Post, "/api/changes", new { scenarioId = "PA-11", scope = "finance", mode = "audit-only", target = "example.com" })).StatusCode);
+        var sub = await Send(off, "Consultant", HttpMethod.Post, "/api/changes", new { scenarioId = "PA-11", scope = "finance", mode = "audit-only", target = "example.com" });
+        Assert.True(sub.StatusCode == HttpStatusCode.Created, $"{sub.StatusCode}: {await sub.Content.ReadAsStringAsync()}");
+        var pkg = JsonDocument.Parse(await sub.Content.ReadAsStringAsync()).RootElement.GetProperty("request").GetProperty("package");
+        Assert.Equal("example.com", pkg.GetProperty("target").GetString());
+        Assert.Equal("Block example.com", pkg.GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task A_Viewer_cannot_ask_about_a_person()
+    {
+        var r = await Send(on, "Viewer", HttpMethod.Post, "/api/advisor/chat", new { message = "Why could @Alex Example not sign in to Teams yesterday?" });
+        Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode);
+    }
+}

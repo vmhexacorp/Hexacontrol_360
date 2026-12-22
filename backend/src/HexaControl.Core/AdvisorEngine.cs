@@ -40,7 +40,7 @@ public sealed class AdvisorEngine
     public ScenarioCatalogue Catalogue() => new(SupportedScenarios(), _cat.Scopes, _cat.Modes);
 
     private IReadOnlyList<ScenarioInfo> SupportedScenarios() =>
-        _cat.Scenarios.Select(s => new ScenarioInfo(s.ScenarioId, s.Chip, s.Prompt, s.Objective, s.Status)).ToList();
+        _cat.Scenarios.Select(s => new ScenarioInfo(s.ScenarioId, s.Chip, s.Prompt, s.Objective.Replace("{target}", "a website or domain"), s.Status, s.Parameter)).ToList();
 
     /// <summary>Exact id, then chip/prompt text, then a single unambiguous keyword match. Otherwise refuse.</summary>
     public ScenarioDef Resolve(AdvisorRequest req)
@@ -56,7 +56,7 @@ public sealed class AdvisorEngine
             var exact = _cat.Scenarios.FirstOrDefault(s =>
                 s.Prompt.Equals(text, StringComparison.OrdinalIgnoreCase) || s.Chip.Equals(text, StringComparison.OrdinalIgnoreCase));
             if (exact is not null) return exact;
-            var hits = _cat.Scenarios.Where(s => s.Keywords.Any(k => text.Contains(k.ToLowerInvariant()))).ToList();
+            var hits = _cat.Scenarios.Where(s => s.Parameter is null && s.Keywords.Any(k => text.Contains(k.ToLowerInvariant()))).ToList();
             if (hits.Count == 1) return hits[0];
         }
         throw new UnsupportedScenarioException(SupportedScenarios());
@@ -71,19 +71,36 @@ public sealed class AdvisorEngine
         : _cat.Modes.FirstOrDefault(m => m.Id == id) ?? throw new ArgumentException($"Unknown mode '{id}'.");
 
     /// <summary>Fills {deviceSplit} in catalogue text from the selected scope, so wording never carries stale numbers.</summary>
-    private string Fill(string text, ScopeOption scope) =>
-        text.Replace("{deviceSplit}", scope.DevicesReady is { } ready
+    private string Fill(string text, ScopeOption scope, string? target = null) =>
+        text.Replace("{target}", target ?? "the website").Replace("{deviceSplit}", scope.DevicesReady is { } ready
             ? $"{ready:N0} {(_live ? "" : "sample ")}devices ready; remediate {scope.DevicesNeedingRemediation:N0} first."
             : "Device readiness for this scope is not measured yet.");
+
+    /// <summary>The one value a parametrised scenario takes. Validated here so a client can never put free text into a draft.</summary>
+    private static string? TargetFor(ScenarioDef sc, AdvisorRequest req)
+    {
+        if (sc.Parameter is null) return null;
+        if (sc.Parameter == "domain" && DomainName.TryParse(req.Target, out var d, out _))
+            return DomainName.IsProtected(d) ? throw new ArgumentException($"{d} is a core Microsoft service. Blocking it can stop sign-in for everyone, so no draft is offered.") : d;
+        throw new ArgumentException("Say which website or domain this is about, for example example.com.");
+    }
+
+    public ReadinessBasis ReadinessFor(string scenarioId)
+    {
+        var sc = _cat.Scenarios.FirstOrDefault(s => s.ScenarioId.Equals(scenarioId, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException("Unknown scenario.");
+        return new ReadinessBasis(sc.ScenarioId, sc.Chip, sc.Objective.Replace("{target}", "a website or domain"), sc.ReadinessScore, sc.Status,
+            sc.Recommendations.SelectMany(r => r.Prerequisites.Select(p => (_controls[r.ControlId].Workload, p))).ToList());
+    }
 
     public AdvisorResult Analyse(AdvisorRequest req, DateTimeOffset now)
     {
         var sc = Resolve(req);
+        var target = TargetFor(sc, req);
         var scope = ResolveScope(req.Scope);
         var mode = ResolveMode(req.Mode);
 
         var recs = sc.Recommendations
-            .Select(r => new Recommendation(r.ControlId, _controls[r.ControlId].Workload, Fill(r.Action, scope), r.Prerequisites))
+            .Select(r => new Recommendation(r.ControlId, _controls[r.ControlId].Workload, Fill(r.Action, scope, target), r.Prerequisites))
             .ToList();
 
         var assumptions = new List<string>
@@ -98,11 +115,11 @@ public sealed class AdvisorEngine
                                   : "Device readiness split for this scope is a placeholder pending the Product Owner.");
 
         return new AdvisorResult(
-            sc.ScenarioId, sc.Objective, scope, mode, recs,
+            sc.ScenarioId, Fill(sc.Objective, scope, target), scope, mode, recs,
             new ReadinessSummary(sc.ReadinessScore, recs.Sum(r => r.Prerequisites.Count), sc.Conflicts.Count),
-            sc.Conflicts, _cat.Rollout[mode.Id], sc.ValidationTests, assumptions,
+            sc.Conflicts, _cat.Rollout[mode.Id], sc.ValidationTests.Select(t => Fill(t, scope, target)).ToList(), assumptions,
             recs.Select(r => new SourceRef(r.ControlId, _cat.CatalogueVersion)).ToList(),
-            AdminReviewRequired: true, RecommendationOnly, sc.Status, now);
+            AdminReviewRequired: true, RecommendationOnly, sc.Status, now, target);
     }
 
     public PolicyDraft Draft(AdvisorRequest req)
@@ -110,16 +127,19 @@ public sealed class AdvisorEngine
         var sc = Resolve(req);
         var scope = ResolveScope(req.Scope);
         var mode = ResolveMode(req.Mode);
+        var target = TargetFor(sc, req);
         return new PolicyDraft(
-            DraftLabel, sc.Draft.Name, $"{scope.Label} + managed devices", mode.Label,
-            sc.Recommendations.Select(r => $"{_controls[r.ControlId].Workload}: {Fill(r.Action, scope)}").ToList(),
-            sc.ValidationTests, sc.Status);
+            DraftLabel, Fill(sc.Draft.Name, scope, target),
+            sc.Parameter is null ? $"{scope.Label} + managed devices" : $"{scope.Label} + devices onboarded to Defender for Endpoint", mode.Label,
+            sc.Recommendations.Select(r => $"{_controls[r.ControlId].Workload}: {Fill(r.Action, scope, target)}").ToList(),
+            sc.ValidationTests.Select(t => Fill(t, scope, target)).ToList(), sc.Status);
     }
 
     public ImpactPreview Impact(AdvisorRequest req)
     {
         var sc = Resolve(req);
         var scope = ResolveScope(req.Scope);
+        TargetFor(sc, req);
         var placeholder = scope.DevicesReady is null;
         return new ImpactPreview(scope.Users, scope.DevicesReady, scope.DevicesNeedingRemediation, sc.Conflicts.Count, placeholder,
             placeholder ? (_live ? "Device readiness could not be measured for this scope (group not configured or too large to count per user)."

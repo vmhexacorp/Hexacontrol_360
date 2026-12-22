@@ -33,7 +33,7 @@ describe('mock API mirrors the spec seed', () => {
     const err = await mockRequest('POST', '/advisor/analyse', { prompt: 'Delete all mailboxes', scope: 'finance', mode: 'audit-only' }).catch((e: unknown) => e) as ApiError
     expect(err).toBeInstanceOf(ApiError)
     expect(err.status).toBe(422)
-    expect(err.problem?.supportedScenarios).toHaveLength(3)
+    expect(err.problem?.supportedScenarios).toHaveLength(4)
   })
 
   it('validate flips rows to Ready except the Defender endpoint row', async () => {
@@ -50,6 +50,6 @@ describe('mock API mirrors the spec seed', () => {
     const no = await mockRequest<ChatResponse>('POST', '/advisor/chat', { message: 'Delete all mailboxes', scope: 'finance', mode: 'audit-only', history: [] })
     expect(no.intent).toBe('out_of_scope')
     expect(no.result).toBeNull()
-    expect(no.supportedScenarios).toHaveLength(3)
+    expect(no.supportedScenarios).toHaveLength(4)
   })
 })

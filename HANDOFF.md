@@ -236,3 +236,113 @@ Other frontend changes: `api/types.ts` (change-request types, `Decision` extende
 5. Hosted audit immutability (for example Blob immutability); audit currently is a local hash-chained file.
 6. Route-level code splitting in the frontend; update `Microsoft.Bcl.Cryptography`.
 7. Items from 2026-12-14 still open: Purview DLP policy configuration, Insider Risk, Communication Compliance, MCAS portal URL decision, refresh the executive briefing .docx.
+
+
+## Update 2026-12-22 (later): Policy Advisor spec, Phase 0 and Phase 1
+
+Spec: `docs/HexaControl360_Policy_Advisor_Spec.md` (phases 0 to 6, one at a time). Gap analysis: `docs/POLICY_ADVISOR_GAP_NOTE.md`. Decisions D1 to D6 use the spec defaults. The repo now has a git baseline commit (`9f87a13`); nothing from this phase is committed.
+
+### Phase 1 delivered (backend)
+- `HexaControl.Core/AdvisorAnswer.cs` (new): the answer contract (`AdvisorAnswer`: request type, status, headline, confidence, evidence, blocks, unknowns, next actions, context, label), `RequestTypes`, `RequestClassifier`, `Tokeniser`, `CsvSafe`, `AnswerBuilder`, `AdvisorFeatureOptions` (`Advisor:UserLevelEvidence`, default false).
+- **Request classifier**: deterministic rules on the server, before any model call. Five types. A "how do I / what is" question is always `GENERAL_KNOWLEDGE`; everything else that matches nothing stays `CHANGE_DRAFT`, so existing behaviour is unchanged.
+- **Tokeniser**: emails/UPNs, URLs/domains, IPv4/IPv6 and GUIDs become `{user1}`, `{url1}`, `{ip1}`, `{id1}` before text reaches the AI (selection, narration and agent paths, and history). Numbered by first appearance (history first, then message), so no server-side session store is needed. The user's answer has the originals restored. Tests prove, with a fake AI client that records every payload, that no email, name, URL, IP or GUID is sent.
+- **Tenant questions** (`TENANT_QUERY`, `INVESTIGATION`, `REPORT`): never reach the AI and never get a library answer. Viewer gets HTTP 403; Consultant/ProductAdmin get an `unsupported` card that says why nothing was read ("switched off" or "not available in this version yet"). The user-level readers themselves are Phases 2 to 4.
+- `ChatAsync(req, userId, ct, canSeeUserLevel=false)` is refused-by-default; the endpoint passes the role. `POST /advisor/chat` returns the old fields plus `answer`. Rate limit on `/advisor/chat`: 20 per minute per user (`Advisor:ChatPerMinute`), partitioned by object id.
+- `CsvSafe.Cell` neutralises `= + - @`, tab, CR (used by the export endpoints in later phases).
+- **Not done in Phase 1**: audit events for investigations/exports (nothing is read yet; do it with Phase 2), `GET /advisor/lookup`, export endpoint, OData filter escaping (no user-supplied filters yet).
+- Tests: Core 149 passed, 1 skipped (was 119); API 33 passed (was 30 + 1 environment failure). API test host now pins `AdvisorLlm:Mode=Deterministic` through `UseSetting`; before this, the Development settings plus the developer's user-secrets made one test call the real Azure OpenAI (20 s).
+
+### Phase 1 delivered (frontend, `src/components/advisor/`)
+- `AdvisorShell` (3 columns at 1200px and up: 220px task rail, fluid centre, 280px evidence; tablet: rail becomes chips and each answer carries its own "Sources and limits"; phone: one column), `TaskRail` (five tasks plus "Recent", in memory only), `ContextChips` (people covered, rollout style), `Composer`, `AnswerCard` (type and confidence, headline, main block, "What we could not check", at most three actions, collapsed technical details), `EvidencePanel`/`EvidenceList`, `ChangeStepper` (Investigate, Validate, Draft, Preview, Submit; ends at "Waiting for approval. Nothing has changed in your tenant.").
+- `pages/Advisor.tsx` rewritten around them: sample-data note, role and live/sample badge, "Try again" on errors, 403 shows the role message with no retry. The old right-hand "Your plan" column is gone: the policy draft now sits inside the answer card. The three tasks that need user-level readers carry a "Next release" tag.
+- `api/types.ts` and `api/mock.ts` carry the same answer contract; the mock mirrors the server rules (Viewer 403, tenant questions refused).
+- Tests: 26 passed (5 new: answer card, approval journey, tenant refusal, task rail and recent, sample note). Production build passes.
+- Not done: the `EntityPicker` (`@` to choose a user or group) comes with Phase 2; no screenshot or real-browser check of the three breakpoints was done (CSS only, plus jsdom tests).
+
+### Housekeeping found
+- The git repo tracks `bin/` and `obj/` output, including `obj/.../HotReload/browser-tools-key.private.json`. There is no root `.gitignore`. Add one (build output, `data/*.jsonl`, secrets) and untrack those files before the repo is shared. I did not do this because it rewrites the working tree for git and you did not ask for it.
+- Next: Phase 2 (sign-in troubleshooting with the picker, audit events, lookup endpoint). Needs D3 (written approval to run Live) before real reads.
+
+
+## Update 2026-12-22 (later still): Policy Advisor Phase 2, sign-in troubleshooting
+
+Acceptance test 1 ("Why could {user} not sign in to Teams yesterday?") passes against fake Graph and demo data. **Nothing has been run against the real tenant**: decision D3 (written approval to run Live) is still open, and `Advisor:UserLevelEvidence` is **false by default**, so a deployment behaves as before until it is switched on.
+
+### Backend
+- `HexaControl.Core/SignIns.cs` (new): ports `ISignInReader`, `IDirectoryLookup`; `PickedEntity`; `LookupQuery` (type and text validation) and `ODataSafe.Literal` (quote doubling); `TimeRangeParser` (yesterday, today, last N days or hours, last week, this week; uses the browser's IANA time zone, falls back to UTC and says so, refuses more than 30 days); `AppFilter` (Teams, Outlook, SharePoint, OneDrive, Exchange, Azure portal; matched inside the app name, so "Microsoft Teams Web Client" also matches Teams); `SignInErrors` (fixed plain-language text for 14 common error codes plus a generic fallback); `SignInAnalyser` (headline, timeline, metrics, next safe checks, all from templates, no AI); `InvestigationService`.
+- Behaviour: no picked person gives a clarification ("Type @ and choose them"); no time range gives a clarification with Today / Yesterday / Last 7 days; confirmed only when a record has an error code; "no events" says so with the retention and interactive-only limits; a refused permission gives `partial` with the permission named and "this is not the same as no sign-in attempts"; follow-ups ("and last week?") reuse the person and the app. The AI is never called for an investigation.
+- Names: picked entities are replaced with `{user1}`, `{group1}`, `{device1}` before any AI call (also in history) and restored for the user (`Tokeniser.RegisterEntity`).
+- Audit: each investigation writes one event (caller object id, Decision `investigation`, `PackageId` = `investigation:<8-char hash of the user id>`, `rows=N`, outcome). No names, ids, prompts or results. Test proves this.
+- `Connectors/Graph/GraphSignIns.cs`: `GraphSignInReader` (GET `/v1.0/auditLogs/signIns` filtered by a validated GUID and two dates, up to 300 records; reads time, app, result, error code, reason, Conditional Access result and device state; **never IP, location or the user's name**; 403 maps to `AuditLog.Read.All` + `Directory.Read.All` and the P1/P2 note) and `GraphDirectoryLookup` (users, groups, devices, max 10, quotes escaped; 403 names `User.Read.All` / `Group.Read.All` / `DeviceManagementManagedDevices.Read.All`). Registered in Live mode only.
+- `Infrastructure/DemoIdentity.cs`: invented people and sign-ins (example.com) for Mock mode. Alex Example is blocked from Teams by "Require compliant device" (error 53000); Priya Example has no sign-ins.
+- `GET /api/advisor/lookup?type=user|group|device&q=`: Consultant or Product Admin, 403 while the flag is off, 400 on bad input, own rate limit (90 per minute). `POST /api/advisor/chat` accepts `picked`, `timeZone`, `context`, `previousType`.
+- Tests: Core 181 passed (1 skipped); API 40 passed.
+
+### Frontend
+- `EntityPicker` (type `@`, search people and groups, arrow keys + Enter, Escape, screen-reader status; textarea stays a plain textarea so axe passes), picked chips with remove buttons in `ContextChips`, `Timeline` block and titled `Steps` block in `AnswerCard`, "Investigate a sign-in problem" task (prefills "Why could @"), no longer tagged "Next release". Audit page shows "Advisor investigation".
+- The mock mirrors the server (invented people, same answers, follow-ups, 403 for Viewer). **The mock has user-level evidence switched on** so the flow can be demonstrated; the real backend default is off.
+- Tests: 30 passed (4 new: picker + investigation, keyboard, ask-who-and-when with follow-up, no sign-ins). Production build passes.
+
+### Not done / to check before real use
+1. **Real tenant**: confirm the app registration has `AuditLog.Read.All`, `Directory.Read.All`, `Policy.Read.All`, `User.Read.All`, `Group.Read.All` with admin consent, that the tenant has Entra ID P1 or P2, and that v1.0 `signIns` returns interactive sign-ins only (stated in the limits, still to confirm). Turn on with `Advisor__UserLevelEvidence=true` only after D1 and D3 are approved.
+2. The 14 error-code explanations and next checks are written from general knowledge: have an Entra specialist review them (like the catalogue, treat as `draft-pending-SME`).
+3. "Yesterday" in the mock uses UTC days; the real server uses the browser's zone.
+4. The picker searches people and groups only in the UI; the endpoint also supports devices (used by Phase 4).
+5. Next: Phase 3, licence lookup by group or user with CSV export (needs `GroupMember.Read.All` and `Organization.Read.All` confirmed; add the export endpoint and audit it).
+
+
+## Update 2026-12-22 (Phase 3): licence lookup by group or person, with CSV export
+
+Acceptance test 2 ("Which licences are assigned to Finance?") passes against fake Graph and demo data. As with Phase 2, **nothing has run against the real tenant** and `Advisor:UserLevelEvidence` is still **false by default**.
+
+### Backend
+- `HexaControl.Core/Licences.cs` (new): `ILicenceReader` port, `SkuNames` (friendly names for 13 well-known SKU codes; anything else is shown as the raw code), `RequiredLicence` (the "missing required licence" rule comes from the person, never assumed; `E5`, `E3`, `F3`, `P2` and similar are recognised), `AnswerStore` (in-memory copy of a table for 30 minutes, at most 5 per person, only the owner can read it), `LicenceService`.
+- Answer: headline ("7 of 8 people in this group have a licence. 2 need a look."), Metrics, "Licences in use" table, "Parts of a licence that are turned off" table, "People (exceptions first)" table (name, sign-in name, account, licences, turned-off parts, note). Exceptions: no licence; disabled account that still holds a licence; and, only when a rule was given, "has a licence but not E5". A "which licences are missing" question without a rule asks which licence (offering the ones in use). Follow-ups ("which of them are missing E5?") keep the group.
+- Never calls the AI; names stay on screen and in the export. Audit: one `lookup` event per question and one `export` event per download (rows count, hashed target, outcome; no names).
+- `GraphLicenceReader` (`Connectors/Graph/GraphSignIns.cs`): GET `groups/{id}/transitiveMembers/microsoft.graph.user` (users only, nested groups included, capped at 5000) or `users/{id}`, plus `subscribedSkus`. 403 on members names `GroupMember.Read.All` + `User.Read.All`; 403 on SKUs names `Organization.Read.All` and the answer still shows counts with short ids. Demo data: "Finance Example" (8 people) in Mock mode.
+- Endpoints: `GET /api/advisor/answers/{id}/rows?offset=` (next 50 rows) and `GET /api/advisor/answers/{id}/export?format=csv` (UTF-8 with BOM for Excel, `Cache-Control: no-store`, formulas neutralised, no file stored on the server). Consultant or Product Admin only, 404 for anyone but the owner, 404 when the flag is off, 400 for other formats. CORS now exposes `Content-Disposition`.
+- `DevAuthHandler`: optional `X-Dev-User` header gives a second dev person (development only), which also covers the earlier open item for two-person approval demos.
+- Classifier: "who in X is missing E5?" style questions are tenant questions.
+- Tests: Core 196 passed (1 skipped), API 44 passed.
+
+### Frontend
+- `DataTable` (real `<table>`, scoped headers, caption "Showing 8 of 8", stacked rows on a phone, "Show next 50"), "Download CSV" button (with expired and role messages), `api.download`, audit labels for `lookup` and `export`, "Look up licences" task (prefills "Which licences are assigned to @"). The mock mirrors the server (Finance Example with 8 people, Large Example with 120).
+- Tests: 33 passed (3 new). Production build passes.
+
+### Not done / to check before real use
+1. Real tenant: confirm `GroupMember.Read.All`, `User.Read.All` and `Organization.Read.All` are consented, and that transitive members of a large group page correctly. Group-based licensing shows as the person's licence (the answer says so).
+2. The friendly SKU names and the E5/E3 family matching are from general knowledge: have a licensing specialist review `SkuNames`.
+3. The CSV is held in server memory only; with more than one server instance, a download or "next 50" may hit a different instance and say "expired". Move `AnswerStore` to a shared cache before scaling out.
+4. Next: Phase 4, Intune Windows compliance report with CSV (reuse `AnswerStore`, `DataTable` and the export endpoints; `DeviceManagementManagedDevices.Read.All`).
+
+## 2026-12-22 — Policy Advisor Phase 4: Intune Windows compliance report
+
+- New `Core/Devices.cs` (`DeviceService`, `IDeviceReader`), `GraphDeviceReader` (GET `/v1.0/deviceManagement/managedDevices`, fixed filter `operatingSystem eq 'Windows'`, cap 5000; group scope = devices whose primary user is a transitive member, cap 20000 members) and `DemoDeviceReader` (12 invented devices; Finance Example sees 5).
+- Report: totals (Devices / Compliant / Not compliant / Other or unknown / No sync 30+ days) are checked to add up; unusual states are listed as Intune reports them, never merged. Never-synced devices count as stale. Rows paged by 50; CSV via the existing export endpoint, filename `windows-compliance-YYYYMMDD.csv`. Filters (non-compliant / stale / all) re-run the report and the CSV matches what is on screen.
+- Same rules as before: Consultant/ProductAdmin only, flag `Advisor:UserLevelEvidence`, AI never called, audit holds only a hash and a row count.
+- Permission to grant on the app registration for a live check (D3, needs written approval first): `DeviceManagementManagedDevices.Read.All` (+ `GroupMember.Read.All` for group scope).
+- Frontend: devices mock, "Get a report" task enabled, `AnswerContext.topic/filter`.
+- Tests: Core 210 pass (+13), API 45 (one approval test is intermittently flaky: `Approval_decision_requires_Consultant(ProductAdmin)` returned 500 on 2 of 6 runs, not yet diagnosed), frontend 35, build OK.
+
+## 2026-12-22 — Policy Advisor Phase 5: "Block example.com" (URL / domain block draft)
+
+- New catalogue scenario **PA-11 "Block a website"** (`draft-pending-SME`, `parameter: "domain"`) with controls DEF-NET-01..03 (custom network indicator audit/warn/block, network protection + SmartScreen, onboarding + "Custom network indicators" on). Wording is mine, not SME-reviewed: it needs SME review before it is trusted (also the portal menu names in the checks table).
+- `Core/UrlBlock.cs`: `DomainName` (strict host-name parser: no IPs, ports-only-valid, no user info, no path kept; protected core Microsoft domains such as microsoftonline.com / sharepoint.com are refused) and the guided flow `UrlBlock.Run`. Order of questions: devices (scope), then goal (open vs upload), then strictness (mode). An upload goal is sent to the Purview scenario (PA-01) instead of drafting a block. The AI is never called, nothing is read from the tenant, the dropdown scope/mode are ignored on purpose (the spec says to ask).
+- The answer is the normal change draft plus a "Before anyone applies this: checks" table (licence, antivirus, network protection, SmartScreen, custom network indicators, onboarding, existing indicator). All seven are **Unknown** with the portal step to check by hand; nothing is claimed as checked. Limits shown: domain level outside Edge, delay in reaching devices, unmanaged devices not covered.
+- The domain travels as `AdvisorRequest.Target` / `SubmitChangeRequest.Target`, is re-validated server-side everywhere (draft, impact, submit), is part of `ChangePackage` (so part of the hash), and the rollback text is "delete the custom network indicator for X". The flow state rides in `AnswerContext` (Domain, Goal, ScopeId, ModeId), re-validated each turn; tampered values are dropped.
+- Parametrised scenarios are hidden from the model (LLM select, agent tools) and from keyword matching, so only this flow can produce them. They still appear as a starter chip.
+- Frontend: mock mirrors the flow, `AdvisorOutput` now sends the scope/mode/target shown on screen, types extended.
+- No indicator is created and no tenant write exists. Live-tenant checks of these prerequisites (reading licences/indicators) are not built.
+- Tests: Core 244 pass (+34), API 46, frontend 37, build OK. Golden set gained IN-23.
+
+## 2026-12-22 — Policy Advisor Phase 6: readiness question, evaluation set, docs
+
+- "Is my tenant ready to enforce this?" (`Core/ReadinessAnswer.cs`): uses the plan in context (`AnswerContext.Scenario`, now set on every plan answer) or a plan named in the question; otherwise asks which. Each prerequisite is matched to a Readiness-page row only when the row's capability name appears in it; everything else is Unknown. Before validation nothing may be called Ready. Draft plans get no percentage. Deterministic, open to every role, AI never called.
+- Classifier fixes found by the eval set: "Sign-in failed ..." and "How does ... work?" were mis-typed.
+- `ReadinessAndEvalTests`: at least 4 cases per request type plus ambiguous/off-topic/hostile input. Docs: `docs/POLICY_ADVISOR_GUIDE.md`.
+- Tests: Core 277 pass, API 46, frontend 39, build OK. Live-model eval still opt-in. This completes spec phases 0 to 6.
+
+## 2026-12-22 — Housekeeping after Phase 6
+
+- Deployment zip rebuilt: `HexaControl-backend-release.zip` (Release publish with all Advisor work incl. PA-11, forward-slash paths, no `appsettings.Development.json`, 69 files).
+- Intermittent API test failure (a POST returning 500) diagnosed and fixed: `Audit:Path` is read when services are registered, before the test host's in-memory config applies, so parallel test hosts shared one `data/audit.jsonl` and raced on the file. Test host now sets it with `UseSetting` per host. 25 of 25 consecutive runs pass (was about 1 in 3 failing). Production code unchanged. Note for deployments: if two app instances ever share one audit file path they will race the same way, so give each its own path or immutable storage.

@@ -1,25 +1,25 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { ApiError } from '../api/errors'
-import { useAdvisorChat, useAdvisorSuggestions, useScenarios } from '../api/hooks'
-import type { AdvisorRequest, ChatResponse } from '../api/types'
-import { AdvisorOutput } from '../components/AdvisorOutput'
-import { useCan } from '../auth/roles'
-import { GuidanceSources } from '../components/GuidanceSources'
-
-// Hides developer configuration hints such as "(sample: set Graph:ScopeGroups:finance)".
-const plainLabel = (l: string) => l.replace(/\s*\((sample|not configured)[^)]*\)/i, '').replace(/\s*·\s*not configured.*$/i, '')
+import { useAdvisorChat, useAdvisorSuggestions, useScenarios, useTenant } from '../api/hooks'
+import type { AdvisorRequest, ChatResponse, DirectoryEntity, PickedEntity } from '../api/types'
+import { useCan, useRoles } from '../auth/roles'
+import { AdvisorShell } from '../components/advisor/AdvisorShell'
+import { AnswerCard } from '../components/advisor/AnswerCard'
+import { Composer, MAX_CHARS } from '../components/advisor/Composer'
+import { ContextChips } from '../components/advisor/ContextChips'
+import { EvidencePanel } from '../components/advisor/EvidencePanel'
+import { TaskRail } from '../components/advisor/TaskRail'
 
 interface NavState { request?: Partial<AdvisorRequest>; autorun?: boolean }
 
 type Msg =
   | { id: number; role: 'user'; text: string }
   | { id: number; role: 'assistant'; response: ChatResponse; request: AdvisorRequest }
-  | { id: number; role: 'error'; title: string; detail?: string }
+  | { id: number; role: 'error'; title: string; detail?: string; retry?: string }
 type NewMsg = Msg extends infer M ? (M extends { id: number } ? Omit<M, 'id'> : never) : never
 
-// Mirrors the server limits (AdvisorLlmOptions.MaxInputChars / MaxHistoryTurns). The server enforces them again.
-const MAX_CHARS = 2000
+// Mirrors the server limits (AdvisorLlmOptions.MaxHistoryTurns; MAX_CHARS lives in Composer). The server enforces them again.
 const MAX_HISTORY = 8
 const FOLLOW_UPS = ['Explain the main risks', 'What should I check before enforcing?', 'Start with a smaller pilot']
 
@@ -41,6 +41,8 @@ export function Advisor() {
   const nav = (useLocation().state ?? {}) as NavState
   const scenarios = useScenarios()
   const suggestions = useAdvisorSuggestions()
+  const tenant = useTenant()
+  const roles = useRoles()
   const chat = useAdvisorChat()
   const cat = scenarios.data
 
@@ -49,6 +51,7 @@ export function Advisor() {
   const [scope, setScope] = useState<string | null>(nav.request?.scope ?? null)
   const [mode, setMode] = useState<string | null>(nav.request?.mode ?? null)
   const [warning, setWarning] = useState<string | null>(null)
+  const [picked, setPicked] = useState<PickedEntity[]>([])
   const nextId = useRef(1)
   const ran = useRef(false)
   const endRef = useRef<HTMLDivElement>(null)
@@ -59,8 +62,6 @@ export function Advisor() {
   const selLabel = cat?.scopes.find(s => s.id === effScope)?.label ?? ''
   const exampleGroup = /Graph:ScopeGroups:([\w-]+)/.exec(selLabel)?.[1]
   const effMode = mode ?? cat?.modes[0]?.id
-  const scopeLabel = cat?.scopes.find(s => s.id === effScope)?.label
-  const modeLabel = cat?.modes.find(m => m.id === effMode)?.label
 
   const push = (m: NewMsg) => setMessages(ms => [...ms, { ...m, id: nextId.current++ } as Msg])
 
@@ -74,16 +75,24 @@ export function Advisor() {
       return
     }
     setWarning(null)
+    // Only people and groups still named in the text (or kept as chips for a follow-up) are sent, up to the server's limit of 5.
+    const lastAnswer = [...messages].reverse().find((m): m is Extract<Msg, { role: 'assistant' }> => m.role === 'assistant')?.response.answer
     const history = messages.map(toTurn).filter((t): t is NonNullable<typeof t> => t !== null).slice(-MAX_HISTORY)
     push({ role: 'user', text })
     setDraft('')
     chat.mutate(
-      { message: text, scope: effScope, mode: effMode, history },
+      {
+        message: text, scope: effScope, mode: effMode, history,
+        picked: picked.slice(0, 5),
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        context: lastAnswer?.context,
+        previousType: lastAnswer?.requestType,
+      },
       {
         onSuccess: response => push({ role: 'assistant', response, request: { prompt: text, scope: effScope, mode: effMode } }),
         onError: e => {
           const p = e instanceof ApiError ? e.problem : null
-          push({ role: 'error', title: p?.title ?? 'Could not answer that request.', detail: p?.detail })
+          push({ role: 'error', title: p?.title ?? 'Could not answer that request.', detail: p?.detail, retry: e instanceof ApiError && e.status === 403 ? undefined : text })
         },
       },
     )
@@ -100,16 +109,16 @@ export function Advisor() {
 
   useEffect(() => { endRef.current?.scrollIntoView?.({ block: 'nearest' }) }, [messages.length, chat.isPending])
 
-  const onSubmit = (e: FormEvent) => { e.preventDefault(); send(draft) }
-  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(draft) }
-  }
-  const reset = () => { setMessages([]); setDraft(''); setWarning(null); inputRef.current?.focus() }
+  const reset = () => { setMessages([]); setDraft(''); setWarning(null); setPicked([]); inputRef.current?.focus() }
+  const addEntity = (e: DirectoryEntity) =>
+    setPicked(ps => ps.some(p => p.id === e.id) ? ps : [...ps, { type: e.type, id: e.id, label: e.label }])
+  const pick = (text: string) => { setDraft(text); inputRef.current?.focus() }
 
-  // The plan canvas shows the latest validated recommendation.
-  const latestPlan = [...messages].reverse().find((m): m is Extract<Msg, { role: 'assistant' }> => m.role === 'assistant' && !!m.response.result)
   const last = messages[messages.length - 1]
-  const awaitingAnswer = last?.role === 'assistant' && !!last.response.clarifyingQuestion
+  const awaitingAnswer = last?.role === 'assistant' && !!(last.response.answer?.status === 'needs_clarification' || last.response.clarifyingQuestion)
+  const latestAnswer = [...messages].reverse().find((m): m is Extract<Msg, { role: 'assistant' }> => m.role === 'assistant')
+  const recent = [...new Set(messages.filter((m): m is Extract<Msg, { role: 'user' }> => m.role === 'user').map(m => m.text).reverse())].slice(0, 5)
+  const sample = tenant.data?.syntheticData
 
   if (!cat) {
     return (
@@ -127,35 +136,33 @@ export function Advisor() {
       <section className="ad-head">
         <div>
           <p className="eyebrow">POLICY ADVISOR</p>
-          <h1>Tell me what you need to achieve. I’ll plan how to get there safely.</h1>
+          <h1>Ask about your tenant, or tell me what you need to achieve.</h1>
           <p className="ad-safe">
-            <span aria-hidden="true">🔒</span> Recommendation only: nothing is deployed or changed in your tenant. Answers are checked against the validated control catalogue.
+            <span aria-hidden="true">🔒</span> Read-only: nothing is deployed or changed in your tenant. Every answer shows where it came from.
           </p>
         </div>
-        <div className="ad-ctx" role="group" aria-label="Plan context">
-          <label>Which people does this cover?
-            <select className="select" value={effScope} onChange={e => setScope(e.target.value)}>
-              {cat.scopes.map(s => <option key={s.id} value={s.id}>{plainLabel(s.label)}</option>)}
-            </select>
-            <span className="ad-hint">Changes the user and device numbers in the plan.</span>
-          </label>
-          <label>Rollout style
-            <select className="select" value={effMode} onChange={e => setMode(e.target.value)}>
-              {cat.modes.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-            </select>
-            <span className="ad-hint">Audit = watch only · Warn = tell users · Block = stop it.</span>
-          </label>
+        <div className="ad-status">
+          <span className={`pill ${sample ? 'draft' : 'ok'}`}>{sample ? 'Sample data' : 'Live tenant · read-only'}</span>
+          {roles[0] && <span className="pill neutral">Role: {roles[0]}</span>}
           <button type="button" className="btn" onClick={reset} disabled={messages.length === 0 && !draft}>New conversation</button>
         </div>
-        {exampleGroup && can.decide && (
-          <p className="ad-example" role="note">
-            <b>Using example data for this group.</b> The people and device numbers are samples because this group isn't linked to a real
-            group in your Microsoft 365 yet. Ask your IT admin to set <code>Graph:ScopeGroups:{exampleGroup}</code> in the app settings.
-          </p>
-        )}
       </section>
+      {sample && (
+        <p className="ad-sample" role="note">
+          <b>Sample data.</b> The numbers in these answers are examples, not your real tenant. They change when the live connection is switched on.
+        </p>
+      )}
+      {exampleGroup && can.decide && (
+        <p className="ad-example" role="note">
+          <b>Using example data for this group.</b> The people and device numbers are samples because this group isn't linked to a real
+          group in your Microsoft 365 yet. Ask your IT admin to set <code>Graph:ScopeGroups:{exampleGroup}</code> in the app settings.
+        </p>
+      )}
 
-      <section className="ad-grid">
+      <AdvisorShell
+        rail={<TaskRail onPick={pick} recent={recent} disabled={chat.isPending} />}
+        evidence={<EvidencePanel evidence={latestAnswer?.response.answer?.evidence ?? null} />}
+      >
         <div className="panel ad-chat" aria-label="Conversation">
           <div className="ad-thread" aria-live="polite">
             {messages.length === 0 && (
@@ -177,7 +184,7 @@ export function Advisor() {
                   </div>
                 )}
                 <h2>How can I help secure your Microsoft 365?</h2>
-                <p className="muted">Describe the business outcome in your own words. I’ll look at your tenant, ask if I need more detail, then build a staged plan you can review. Or start from a common goal:</p>
+                <p className="muted">Pick a task on the left, or describe the business outcome in your own words. I’ll check it against your tenant summary, ask if I need more detail, then build a staged plan you can review. Or start from a common goal:</p>
                 <div className="ad-starters">
                   {cat.scenarios.map(s => (
                     <button key={s.scenarioId} type="button" className="ad-starter" disabled={chat.isPending} onClick={() => send(s.prompt)}>
@@ -191,49 +198,17 @@ export function Advisor() {
             {messages.map(m => {
               if (m.role === 'user') return <div key={m.id} className="ad-msg user"><div className="ad-bubble">{m.text}</div></div>
               if (m.role === 'error') {
-                return <div key={m.id} className="errbox" role="alert"><b>{m.title}</b>{m.detail && <div>{m.detail}</div>}</div>
+                return (
+                  <div key={m.id} className="errbox" role="alert">
+                    <b>{m.title}</b>{m.detail && <div>{m.detail}</div>}
+                    {m.retry && <div><button type="button" className="btn" disabled={chat.isPending} onClick={() => send(m.retry!)}>Try again</button></div>}
+                  </div>
+                )
               }
-              const r = m.response
-              const text = r.narrative?.summary ?? r.message
               return (
                 <div key={m.id} className="ad-msg bot">
                   <span className="ad-avatar" aria-hidden="true">H</span>
-                  <div className="ad-bubble">
-                    <div className="ad-tags">
-                      {r.source === 'agent' && <span className="pill neutral">AI advisor · read your tenant data (view-only) · checked against catalogue {r.catalogueVersion}</span>}
-                      {r.source === 'llm' && <span className="pill neutral">AI-assisted · checked against catalogue {r.catalogueVersion}</span>}
-                      {r.source === 'fallback' && <span className="pill draft">Standard advisor (AI unavailable)</span>}
-                      {r.result?.status && <span className="pill draft">Draft pending SME validation</span>}
-                      {r.tier === 'ai-suggested' && <span className="pill draft">AI-suggested · needs expert review</span>}
-                    </div>
-                    {r.tier === 'ai-suggested' && (
-                      <div className="ad-caution" role="note">
-                        <b>Not a validated plan.</b> This comes from general Microsoft guidance, not from your approved control catalogue.
-                        Have a Microsoft specialist review it before anyone acts on it. No policy draft is offered for this answer.
-                      </div>
-                    )}
-                    {text && <p className="ad-text">{text}</p>}
-                    {r.clarifyingQuestion && <p className="ad-question"><b>{r.clarifyingQuestion}</b></p>}
-                    {r.notice && <p className="muted ad-text">{r.notice}</p>}
-                    {r.supportedScenarios && (
-                      <div className="ad-starters compact">
-                        {r.supportedScenarios.map(s => (
-                          <button key={s.scenarioId} type="button" className="ad-starter" disabled={chat.isPending} onClick={() => send(s.prompt)}>
-                            <b>{s.chip}</b>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    <GuidanceSources sources={r.sources} />
-                    {!!r.steps?.length && (
-                      <details className="ad-steps">
-                        <summary>What I checked ({r.steps.length})</summary>
-                        <ul>{r.steps.map(st => <li key={st}>{st}</li>)}</ul>
-                        <p className="muted">View-only: I read aggregate facts and never change anything.</p>
-                      </details>
-                    )}
-                    {r.result && <p className="ad-planref">✓ Plan updated on the right: {r.result.scenarioId} · {r.result.scope.label} · {r.result.enforcementMode.label}</p>}
-                  </div>
+                  <AnswerCard response={m.response} request={m.request} onAsk={send} busy={chat.isPending} />
                 </div>
               )
             })}
@@ -241,7 +216,7 @@ export function Advisor() {
             {chat.isPending && (
               <div className="ad-msg bot" role="status" aria-label="Analysing">
                 <span className="ad-avatar" aria-hidden="true">H</span>
-                <div className="ad-bubble"><span className="ad-typing"><i /><i /><i /></span> Checking your requirement against the control catalogue…</div>
+                <div className="ad-bubble"><span className="ad-typing"><i /><i /><i /></span> Working on it: understanding your request, then checking the control catalogue…</div>
               </div>
             )}
             <div ref={endRef} />
@@ -253,55 +228,12 @@ export function Advisor() {
             </div>
           )}
 
-          <form className="ad-composer" onSubmit={onSubmit}>
-            {warning && <div className="ad-warn" role="alert">{warning}</div>}
-            <div className="ad-input">
-              <textarea
-                ref={inputRef}
-                aria-label="Describe what you want to protect or improve"
-                value={draft}
-                rows={2}
-                maxLength={MAX_CHARS}
-                placeholder={awaitingAnswer ? 'Type your answer…' : 'e.g. Stop Finance documents going to public AI websites'}
-                onChange={e => setDraft(e.target.value)}
-                onKeyDown={onKey}
-              />
-              <button className="btn primary" type="submit" disabled={chat.isPending || !draft.trim()}>Send</button>
-            </div>
-            <div className="ad-foot">
-              <span>Enter to send · Shift+Enter for a new line{draft.length > MAX_CHARS * 0.75 && ` · ${draft.length}/${MAX_CHARS}`}</span>
-              <span>AI can make mistakes. Every recommendation needs administrator review. Don’t paste passwords or personal data.</span>
-            </div>
-          </form>
+          <div className="ad-compose-wrap">
+            <ContextChips cat={cat} scope={effScope!} mode={effMode!} onScope={setScope} onMode={setMode} picked={picked} onRemove={id => setPicked(ps => ps.filter(p => p.id !== id))} />
+            <Composer value={draft} onChange={setDraft} onSend={send} onEntity={addEntity} pending={chat.isPending} warning={warning} awaitingAnswer={awaitingAnswer} inputRef={inputRef} />
+          </div>
         </div>
-
-        <aside className="panel ad-plan" aria-labelledby="plan-title">
-          <h2 id="plan-title">Your plan</h2>
-          {last?.role === 'assistant' && last.response.tier === 'ai-suggested' && (
-            <div className="ad-caution" role="note">
-              <b>Advisory answer, no validated plan.</b> The latest reply is AI-suggested guidance for something outside the approved catalogue.
-              {latestPlan ? ' The plan below is from an earlier question.' : ''}
-            </div>
-          )}
-          {latestPlan?.response.result ? (
-            <>
-              <p className="muted ad-plansub">{latestPlan.response.result.objective}</p>
-              <AdvisorOutput key={latestPlan.id} result={latestPlan.response.result} request={latestPlan.request} narrative={latestPlan.response.narrative} />
-            </>
-          ) : (
-            <div className="ad-plan-empty">
-              <p>Your plan will build here as we talk:</p>
-              <ol>
-                <li>Recommended controls and why</li>
-                <li>Staged rollout (audit → warn → block)</li>
-                <li>Prerequisites, risks and conflicts</li>
-                <li>A draft policy and impact preview you can send for approval</li>
-              </ol>
-              <p className="muted">Currently set to: {scopeLabel} · {modeLabel}</p>
-            </div>
-          )}
-        </aside>
-      </section>
+      </AdvisorShell>
     </>
   )
 }

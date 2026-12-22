@@ -1,6 +1,6 @@
 import type { ProblemDetails } from './types'
 import { ApiError } from './errors'
-import { mockRequest } from './mock'
+import { mockDownload, mockRequest } from './mock'
 
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
 const BASE = import.meta.env.VITE_API_BASE ?? ''
@@ -38,7 +38,24 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown):
   return (await res.json()) as T
 }
 
+/** Downloads a file (the CSV export). Same sign-in token as every other call; the file is not kept in the browser's storage. */
+async function download(path: string): Promise<{ blob: Blob; filename: string }> {
+  if (USE_MOCK) return mockDownload(path)
+  const headers: Record<string, string> = {}
+  const token = tokenProvider ? await tokenProvider() : null
+  if (token) headers.Authorization = `Bearer ${token}`
+  const res = await fetch(`${BASE}/api${path}`, { headers })
+  if (!res.ok) {
+    let problem: ProblemDetails | null = null
+    try { problem = (await res.json()) as ProblemDetails } catch { /* not ProblemDetails */ }
+    throw new ApiError(res.status, problem, problem?.title ?? `Request failed (${res.status})`)
+  }
+  const name = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(res.headers.get('Content-Disposition') ?? '')?.[1]
+  return { blob: await res.blob(), filename: name ? decodeURIComponent(name) : 'export.csv' }
+}
+
 export const api = {
+  download,
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
 }

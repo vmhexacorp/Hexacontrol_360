@@ -22,9 +22,14 @@ public sealed class DevAuthHandler(
         if (string.IsNullOrWhiteSpace(role)) return Task.FromResult(AuthenticateResult.NoResult());
         if (!Roles.Contains(role)) return Task.FromResult(AuthenticateResult.Fail("Unknown dev role."));
 
+        // Optional X-Dev-User gives a second, separate person (for two-person approval and "only my own export" checks).
+        var who = Request.Headers["X-Dev-User"].FirstOrDefault();
+        var oid = who is { Length: > 0 and <= 32 } && who.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')
+            ? "dev-user-" + who.ToLowerInvariant()
+            : "00000000-0000-0000-0000-000000000001";
         var identity = new ClaimsIdentity(
         [
-            new Claim("oid", "00000000-0000-0000-0000-000000000001"),
+            new Claim("oid", oid),
             new Claim("name", $"Dev {role}"),
             new Claim(ClaimTypes.Role, role),
         ], SchemeName, "name", ClaimTypes.Role);

@@ -237,7 +237,7 @@ public sealed class AdvisorAgent(DemoService demo, AdvisorLlmOptions options, Ti
             case "list_supported_scenarios":
                 return Ok("Listed supported scenarios", new
                 {
-                    scenarios = cat.Scenarios.Select(s => new { scenarioId = s.ScenarioId, name = s.Chip, objective = s.Objective, draftPendingSmeValidation = s.Status is not null }),
+                    scenarios = cat.Scenarios.Where(s => s.Parameter is null).Select(s => new { scenarioId = s.ScenarioId, name = s.Chip, objective = s.Objective, draftPendingSmeValidation = s.Status is not null }),
                     scopes = cat.Scopes.Select(s => new { id = s.Id, label = s.Label }),
                     modes = cat.Modes.Select(m => new { id = m.Id, label = m.Label }),
                 });
@@ -245,7 +245,7 @@ public sealed class AdvisorAgent(DemoService demo, AdvisorLlmOptions options, Ti
             case "preview_impact":
             {
                 var sid = Arg("scenarioId");
-                var scenario = cat.Scenarios.FirstOrDefault(s => s.ScenarioId.Equals(sid, StringComparison.OrdinalIgnoreCase));
+                var scenario = cat.Scenarios.FirstOrDefault(s => s.Parameter is null && s.ScenarioId.Equals(sid, StringComparison.OrdinalIgnoreCase));
                 if (scenario is null) return Err("Unknown scenarioId. Call list_supported_scenarios for valid ids.", call.Name);
                 var sc = Arg("scope") is { } s1 ? cat.Scopes.FirstOrDefault(x => x.Id == s1) : scope;
                 if (sc is null) return Err("Unknown scope id.", call.Name);

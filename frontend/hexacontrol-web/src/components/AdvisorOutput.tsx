@@ -6,7 +6,9 @@ import { useCan } from '../auth/roles'
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
-export function AdvisorOutput({ result, request, narrative }: { result: AdvisorResult; request: AdvisorRequest; narrative?: AdvisorNarrative | null }) {
+export function AdvisorOutput({ result, request, narrative, onSubmitted }: {
+  result: AdvisorResult; request: AdvisorRequest; narrative?: AdvisorNarrative | null; onSubmitted?: () => void
+}) {
   const draft = usePolicyDraft()
   const impact = useImpactPreview()
   const submit = useSubmitChange()
@@ -15,10 +17,10 @@ export function AdvisorOutput({ result, request, narrative }: { result: AdvisorR
   const [note, setNote] = useState('')
   const r = result
   // Re-send the resolved scenario so draft/preview always match what is on screen.
-  const req: AdvisorRequest = { ...request, scenarioId: r.scenarioId }
+  const req: AdvisorRequest = { ...request, scenarioId: r.scenarioId, scope: r.scope.id, mode: r.enforcementMode.id, target: r.target ?? null }
   const { mutate: runDraft } = draft, { mutate: runImpact } = impact
   // Both are read-only previews, so show them straight away instead of hiding them behind buttons.
-  useEffect(() => { runDraft(req); runImpact(req) }, [req.scenarioId, req.scope, req.mode]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { runDraft(req); runImpact(req) }, [req.scenarioId, req.scope, req.mode, req.target]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="answer">
@@ -105,7 +107,7 @@ export function AdvisorOutput({ result, request, narrative }: { result: AdvisorR
           <textarea id="cr-note" className="textarea" rows={2} maxLength={500} value={note} onChange={e => setNote(e.target.value)} />
           <p className="muted">The approver sees the plan as rebuilt by the server, not this screen. Nothing is deployed.</p>
           <button className="btn primary" type="button" disabled={submit.isPending}
-            onClick={() => submit.mutate({ scenarioId: r.scenarioId, scope: req.scope, mode: req.mode, note: note.trim() || undefined })}>
+            onClick={() => submit.mutate({ scenarioId: r.scenarioId, scope: req.scope, mode: req.mode, target: req.target ?? null, note: note.trim() || undefined }, { onSuccess: () => onSubmitted?.() })}>
             Submit request
           </button>
         </div>

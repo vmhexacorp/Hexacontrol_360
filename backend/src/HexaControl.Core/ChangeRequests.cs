@@ -21,7 +21,7 @@ public sealed record ChangePackage(
     string ScenarioId, string Name, string ScopeId, string Scope, string ModeId, string Mode,
     IReadOnlyList<string> Conditions, IReadOnlyList<RolloutStage> Rollout, IReadOnlyList<string> Validation,
     IReadOnlyList<string> Prerequisites, IReadOnlyList<string> Conflicts, IReadOnlyList<string> Evidence,
-    string Rollback, string CatalogueVersion, bool DraftPendingSme);
+    string Rollback, string CatalogueVersion, bool DraftPendingSme, string? Target = null);
 
 public sealed record ChangeRequest(
     string Id, DateTimeOffset CreatedUtc, string RequesterOid, string RequesterName, string Note,
@@ -32,7 +32,7 @@ public sealed record ChangeRequest(
 public sealed record ChangeRequestView(ChangeRequest Request, bool IsMine, bool CanDecide);
 
 /// <summary>The client names a scenario, scope and mode. It never supplies package content.</summary>
-public sealed record SubmitChangeRequest(string? ScenarioId, string? Scope, string? Mode, string? Note);
+public sealed record SubmitChangeRequest(string? ScenarioId, string? Scope, string? Mode, string? Note, string? Target = null);
 public sealed record ChangeDecisionRequest(string? Decision, string? Comment);
 public sealed record ChangeDecisionResult(ChangeRequest Request, string Outcome, bool ProductionChange, AuditEvent AuditEvent);
 
@@ -89,7 +89,7 @@ public sealed class ChangeRequestService(
         var note = Clean(req.Note, 500, "Note");
 
         var engine = await demo.AdvisorAsync(ct);
-        var areq = new AdvisorRequest(sid, null, req.Scope, req.Mode);
+        var areq = new AdvisorRequest(sid, null, req.Scope, req.Mode, req.Target);
         AdvisorResult result; PolicyDraft draft; ImpactPreview impact;
         try
         {
@@ -195,12 +195,15 @@ public sealed class ChangeRequestService(
             r.Readiness.Score is { } s ? $"Catalogue readiness {s}%" : "Readiness pending SME validation",
             $"Control catalogue {catalogueVersion}",
         };
+        if (r.Target is not null) evidence.Insert(0, $"Website or domain: {r.Target} (domain level, including subdomains)");
         var first = r.Rollout.FirstOrDefault()?.Stage ?? "audit";
         return new ChangePackage(
             r.ScenarioId, d.Name, r.Scope.Id, r.Scope.Label, r.EnforcementMode.Id, r.EnforcementMode.Label,
             d.Conditions, r.Rollout, d.Validation, r.Recommendations.SelectMany(x => x.Prerequisites).Distinct().ToList(), r.Conflicts, evidence,
-            $"Return the policy to {first} (no enforcement) and remove the pilot assignment. Nothing in the tenant changes until an administrator applies this plan.",
-            catalogueVersion, r.Status is not null);
+            r.Target is null
+                ? $"Return the policy to {first} (no enforcement) and remove the pilot assignment. Nothing in the tenant changes until an administrator applies this plan."
+                : $"Delete the custom network indicator for {r.Target} in Microsoft Defender, or set its action back to Audit. Nothing in the tenant changes until an administrator applies this plan.",
+            catalogueVersion, r.Status is not null, r.Target);
     }
 
     private static string Label(string status) => status switch

@@ -37,6 +37,18 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(crOpts);
         services.AddSingleton<IChangeRequestStore>(new JsonLinesChangeRequestStore(Resolve("Approvals:Path", "data/changes.jsonl")));
         if (mode == "Live") services.AddGraphLiveConnectors(config);
+        else
+        {
+            // Demo mode: invented people and sign-ins so the investigation flow can be shown without a tenant.
+            services.AddSingleton<IDirectoryLookup, DemoDirectory>();
+            services.AddSingleton<ISignInReader, DemoSignInReader>();
+            services.AddSingleton<ILicenceReader, DemoLicenceReader>();
+            services.AddSingleton<IDeviceReader, DemoDeviceReader>();
+        }
+        services.AddSingleton<AnswerStore>();
+        services.AddSingleton(sp => new LicenceService(sp.GetRequiredService<ILicenceReader>(), sp.GetRequiredService<IAuditStore>(), sp.GetRequiredService<AnswerStore>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new DeviceService(sp.GetRequiredService<IDeviceReader>(), sp.GetRequiredService<IAuditStore>(), sp.GetRequiredService<AnswerStore>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new InvestigationService(sp.GetRequiredService<ISignInReader>(), sp.GetRequiredService<IAuditStore>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<DemoService>();
         services.AddSingleton<ChangeRequestService>();
         services.AddAdvisorLlm(config);
@@ -73,11 +85,15 @@ public static class ServiceCollectionExtensions
             }
         }
 
+        var features = new AdvisorFeatureOptions();
+        config.GetSection("Advisor").Bind(features);
+        services.AddSingleton(features);
+
         services.AddLogging();
         services.AddSingleton<AdvisorChatService>(sp => new AdvisorChatService(
             sp.GetRequiredService<DemoService>(), opts, sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AdvisorChatService>>(),
-            sp.GetService<IAdvisorLlm>(), sp.GetService<AdvisorAgent>()));
+            sp.GetService<IAdvisorLlm>(), sp.GetService<AdvisorAgent>(), features, sp.GetService<InvestigationService>(), sp.GetService<LicenceService>(), sp.GetService<DeviceService>()));
         return services;
     }
 }

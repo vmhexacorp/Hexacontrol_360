@@ -258,6 +258,27 @@
         "name": "Regular test and review of emergency access sign-in and exclusions",
         "source": "Phase 3 draft (pending SME)",
         "severity": "High"
+      },
+      {
+        "controlId": "DEF-NET-01",
+        "workload": "Defender",
+        "name": "Custom network indicator for a website or domain (audit, warn or block)",
+        "source": "Phase 5 draft (pending SME)",
+        "severity": "High"
+      },
+      {
+        "controlId": "DEF-NET-02",
+        "workload": "Defender",
+        "name": "Network protection in block mode and SmartScreen so the indicator is enforced in the browsers in use",
+        "source": "Phase 5 draft (pending SME)",
+        "severity": "High"
+      },
+      {
+        "controlId": "DEF-NET-03",
+        "workload": "Defender",
+        "name": "Devices onboarded to Defender for Endpoint with Custom network indicators turned on",
+        "source": "Phase 5 draft (pending SME)",
+        "severity": "Medium"
       }
     ],
     "scenarios": [
@@ -713,6 +734,53 @@
         "draft": {
           "name": "Emergency access accounts – protection",
           "scope": null
+        }
+      },
+      {
+        "scenarioId": "PA-11",
+        "chip": "Block a website",
+        "prompt": "Block access to a website or domain on company devices",
+        "objective": "Block access to {target} on company devices",
+        "status": "draft-pending-SME",
+        "parameter": "domain",
+        "keywords": [],
+        "readinessScore": null,
+        "recommendations": [
+          {
+            "controlId": "DEF-NET-01",
+            "action": "Create a custom network indicator for the domain {target} in Microsoft Defender, starting with the Audit action. The indicator applies to the domain and its subdomains. Move to Warn, then Block, only after the audit results are reviewed.",
+            "prerequisites": [
+              "Defender for Endpoint Plan 1 or Plan 2 licence"
+            ]
+          },
+          {
+            "controlId": "DEF-NET-02",
+            "action": "Turn on network protection in block mode so the indicator also applies in browsers other than Microsoft Edge. Keep SmartScreen on for Edge.",
+            "prerequisites": [
+              "Microsoft Defender Antivirus in active mode on the devices"
+            ]
+          },
+          {
+            "controlId": "DEF-NET-03",
+            "action": "Confirm the devices in scope are onboarded to Defender for Endpoint and that Custom network indicators is turned on in the Defender advanced features.",
+            "prerequisites": [
+              "Devices in scope onboarded to Defender for Endpoint"
+            ]
+          }
+        ],
+        "conflicts": [
+          "Outside Microsoft Edge, only the whole domain can be blocked. A single page (a full URL path over HTTPS) cannot be blocked in other browsers.",
+          "Changes can take a while to reach devices, so test results may lag.",
+          "Devices that are not onboarded or not managed are not covered."
+        ],
+        "validationTests": [
+          "On an onboarded test device, open {target} in Edge and in a second browser. In audit mode both should load and the visit should be recorded.",
+          "After moving to warn or block, confirm the warning or block page appears and the event is visible in Defender.",
+          "Confirm an unrelated website still opens normally."
+        ],
+        "draft": {
+          "name": "Block {target}",
+          "scope": "Devices onboarded to Defender for Endpoint"
         }
       }
     ]

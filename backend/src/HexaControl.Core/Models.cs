@@ -31,16 +31,16 @@ public sealed record ScenarioDef(
     string ScenarioId, string Chip, string Prompt, string Objective, string? Status,
     IReadOnlyList<string> Keywords, int? ReadinessScore,
     IReadOnlyList<RecommendationSeed> Recommendations, IReadOnlyList<string> Conflicts,
-    IReadOnlyList<string> ValidationTests, DraftSeed Draft);
+    IReadOnlyList<string> ValidationTests, DraftSeed Draft, string? Parameter = null);
 public sealed record CatalogueData(
     string CatalogueVersion, IReadOnlyList<ScopeOption> Scopes, IReadOnlyList<ModeOption> Modes,
     IReadOnlyDictionary<string, IReadOnlyList<RolloutStage>> Rollout,
     IReadOnlyList<ControlDefinition> Controls, IReadOnlyList<ScenarioDef> Scenarios);
 
 // ---- Advisor API ----
-public sealed record ScenarioInfo(string ScenarioId, string Chip, string Prompt, string Objective, string? Status);
+public sealed record ScenarioInfo(string ScenarioId, string Chip, string Prompt, string Objective, string? Status, string? Parameter = null);
 public sealed record ScenarioCatalogue(IReadOnlyList<ScenarioInfo> Scenarios, IReadOnlyList<ScopeOption> Scopes, IReadOnlyList<ModeOption> Modes);
-public sealed record AdvisorRequest(string? ScenarioId, string? Prompt, string? Scope, string? Mode);
+public sealed record AdvisorRequest(string? ScenarioId, string? Prompt, string? Scope, string? Mode, string? Target = null);
 public sealed record Recommendation(string ControlId, string Workload, string Action, IReadOnlyList<string> Prerequisites);
 /// <summary>Score is the Product-Owner-authored value; Prerequisites and Conflicts are the lengths of the generated lists.</summary>
 public sealed record ReadinessSummary(int? Score, int Prerequisites, int Conflicts);
@@ -50,7 +50,7 @@ public sealed record AdvisorResult(
     IReadOnlyList<Recommendation> Recommendations, ReadinessSummary Readiness, IReadOnlyList<string> Conflicts,
     IReadOnlyList<RolloutStage> Rollout, IReadOnlyList<string> ValidationTests,
     IReadOnlyList<string> Assumptions, IReadOnlyList<SourceRef> Sources,
-    bool AdminReviewRequired, string Mode, string? Status, DateTimeOffset GeneratedAt);
+    bool AdminReviewRequired, string Mode, string? Status, DateTimeOffset GeneratedAt, string? Target = null);
 public sealed record PolicyDraft(string Label, string Name, string Scope, string EnforcementMode,
     IReadOnlyList<string> Conditions, IReadOnlyList<string> Validation, string? Status);
 public sealed record ImpactPreview(int UsersInScope, int? DevicesReady, int? DevicesNeedingRemediation, int Conflicts, bool Placeholder, string? Note);

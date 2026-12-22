@@ -1,0 +1,22 @@
+# Build output
+bin/
+obj/
+dist/
+node_modules/
+*.zip
+# Local data and logs
+.scratch*
+*.log
+backend/**/data/audit.jsonl
+audit*.jsonl
+# Secrets and local settings
+*.private.json
+.env
+.env.*
+!.env.example
+appsettings.*.local.json
+# Editors
+.vs/
+.vscode/
+.idea/
+*.user

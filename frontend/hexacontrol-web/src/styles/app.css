@@ -330,3 +330,123 @@ h1,h2,h3{line-height:1.2}
 .ob-warn { border-left-color: #b7791f; }
 .ob-steps { grid-template-columns: repeat(5, 1fr); }
 @media (max-width: 1000px) { .ob-steps { grid-template-columns: 1fr; } }
+
+/* ---- Policy Advisor v2: three-pane shell, answer card, evidence ---- */
+.pill.ok { background: #e6f4ec; color: #1b6b43; }
+.ad-status { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ad-sample { margin: 0 0 12px; padding: 9px 12px; border-radius: 10px; background: #fff4df; border: 1px solid #e0b461; color: #714a00; font-size: 13px; }
+
+.ad-shell { display: grid; gap: 14px; grid-template-columns: 1fr; align-items: start; }
+.ad-main { min-width: 0; }
+.ad-rail { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+.ad-rail h2 { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 4px 0 8px; }
+.ad-rail ul { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 4px; }
+.ad-rail button { width: 100%; text-align: left; font: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--navy); cursor: pointer; display: flex; justify-content: space-between; gap: 6px; align-items: center; }
+.ad-rail button:hover:not(:disabled) { background: #eaf3fb; border-color: #cfe0ee; }
+.ad-rail button:disabled { opacity: .6; cursor: progress; }
+.ad-rail .recent button { font-size: 12px; color: #33475f; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ad-rail-note { margin: 0; font-size: 11px; }
+.ad-soon { font-size: 10px; font-weight: 700; color: #714a00; background: #fff4df; border-radius: 999px; padding: 2px 6px; white-space: nowrap; }
+.ad-evidence { display: none; }
+.ad-evidence h2 { margin: 0 0 8px; font-size: 16px; }
+.ad-evidence-list dl { margin: 0 0 10px; font-size: 13px; }
+.ad-evidence-list dt { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-top: 8px; }
+.ad-evidence-list dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.ad-evidence-list ul { margin: 0; padding-left: 18px; }
+
+.ad-chips { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; padding: 10px 18px 0; background: #fbfdff; border-top: 1px solid var(--line); }
+.ad-chips label { display: grid; gap: 3px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.ad-chips .select { min-width: 190px; font-weight: 400; }
+.ad-chips .ad-hint { font-size: 12px; color: var(--muted); padding-bottom: 8px; }
+.ad-compose-wrap .ad-composer { border-top: 0; padding-top: 8px; }
+
+.ad-msg.bot .ad-card { flex: 1; min-width: 0; max-width: 760px; background: #f1f6fb; border: 1px solid #dbe7f1; border-radius: 14px; border-bottom-left-radius: 4px; padding: 12px 14px; color: var(--navy); }
+.ad-headline { margin: 6px 0 8px; font-size: 16px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ad-metrics { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+.ad-metrics div { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.ad-metrics dt { font-size: 11px; color: var(--muted); }
+.ad-metrics dd { margin: 0; font-size: 20px; font-weight: 800; }
+.ad-unknowns { margin: 10px 0 4px; padding: 8px 12px; background: #fff; border: 1px dashed #bdd4e6; border-radius: 10px; font-size: 13px; }
+.ad-unknowns h3 { margin: 0 0 4px; font-size: 13px; }
+.ad-unknowns ul { margin: 0; padding-left: 18px; }
+.ad-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 4px; }
+.ad-ev-inline, .ad-tech { margin-top: 8px; font-size: 13px; }
+.ad-ev-inline summary, .ad-tech summary { cursor: pointer; color: #174c78; font-weight: 600; }
+.ad-tech ul { margin: 6px 0; padding-left: 18px; color: #33475f; }
+.ad-block-steps { margin: 6px 0; padding-left: 20px; }
+.ad-card .answer { background: #fff; border-radius: 12px; padding: 10px 12px; margin-top: 8px; }
+
+.ad-stepper { margin: 8px 0; }
+.ad-stepper ol { list-style: none; display: flex; gap: 6px; flex-wrap: wrap; margin: 0; padding: 0; }
+.ad-stepper li { display: flex; gap: 6px; align-items: center; font-size: 12px; font-weight: 600; color: var(--muted); padding: 4px 10px 4px 4px; border-radius: 999px; background: #fff; border: 1px solid var(--line); }
+.ad-step-dot { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; background: #e3ebf3; color: #33475f; }
+.ad-stepper li.done { color: #1b6b43; } .ad-stepper li.done .ad-step-dot { background: #1b6b43; color: #fff; }
+.ad-stepper li.now { color: var(--navy); border-color: var(--blue); } .ad-stepper li.now .ad-step-dot { background: var(--blue); color: #fff; }
+.ad-step-note { margin: 6px 0 0; font-size: 13px; }
+
+/* Tablet: the task rail becomes a row of chips and each answer carries its own evidence. */
+@media (min-width: 768px) and (max-width: 1199px) {
+  .ad-rail { padding: 8px 12px; }
+  .ad-rail h2 { display: none; }
+  .ad-rail ul { display: flex; flex-wrap: wrap; margin: 0 0 4px; }
+  .ad-rail button { width: auto; border: 1px solid #cfe0ee; border-radius: 999px; padding: 6px 12px; }
+  .ad-rail .recent, .ad-rail-note { display: none; }
+}
+/* Phone: one column; the task list sits behind scrolling chips, tables become stacked rows later. */
+@media (max-width: 767px) {
+  .ad-rail ul { display: flex; overflow-x: auto; gap: 6px; }
+  .ad-rail button { width: auto; white-space: nowrap; border: 1px solid #cfe0ee; border-radius: 999px; }
+  .ad-rail h2, .ad-rail .recent, .ad-rail-note { display: none; }
+  .ad-chips .select { min-width: 0; width: 100%; }
+  .ad-chips label { flex: 1 1 100%; }
+  .ad-thread { padding: 12px; max-height: none; }
+  .ad-composer { padding: 10px 12px; }
+}
+/* Wide: left rail 220px, centre fluid, evidence 280px. Inline evidence is hidden because the right column shows it. */
+@media (min-width: 1200px) {
+  .ad-shell { grid-template-columns: 220px minmax(0, 1fr) 280px; }
+  .ad-evidence { display: block; position: sticky; top: 10px; max-height: calc(100vh - 40px); overflow-y: auto; }
+  .ad-ev-inline { display: none; }
+}
+
+/* ---- Policy Advisor v2, phase 2: picker, chips, timeline ---- */
+.ad-input-box { position: relative; flex: 1; display: flex; }
+.ad-input-box textarea { flex: 1; }
+.ad-picker { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: 5; background: #fff; border: 1px solid #bdd4e6; border-radius: 10px; box-shadow: var(--shadow-card); max-height: 260px; overflow-y: auto; }
+.ad-picker ul { list-style: none; margin: 0; padding: 4px; }
+.ad-picker li { display: grid; gap: 1px; padding: 7px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+.ad-picker li span { font-size: 12px; color: var(--muted); }
+.ad-picker li.on, .ad-picker li:hover { background: #eaf3fb; }
+.ad-picker-note { margin: 0; padding: 10px 12px; font-size: 13px; color: var(--muted); }
+.ad-picked { list-style: none; display: flex; gap: 6px; flex-wrap: wrap; margin: 0; padding: 0; align-self: flex-end; }
+.ad-picked li { display: inline-flex; align-items: center; gap: 4px; background: #eaf3fb; border: 1px solid #bdd4e6; border-radius: 999px; padding: 3px 4px 3px 10px; font-size: 13px; font-weight: 600; color: #174c78; }
+.ad-picked button { border: 0; background: transparent; cursor: pointer; font-size: 16px; line-height: 1; padding: 0 6px; border-radius: 50%; color: #174c78; }
+.ad-picked button:hover, .ad-picked button:focus-visible { background: #cfe0ee; }
+
+.ad-timeline { margin: 10px 0; }
+.ad-timeline h3, .ad-block-steps h3 { margin: 0 0 6px; font-size: 14px; }
+.ad-timeline ol { list-style: none; margin: 0; padding: 0 0 0 4px; display: grid; gap: 0; border-left: 2px solid #cfe0ee; }
+.ad-timeline li { display: flex; gap: 10px; padding: 6px 0 10px 12px; position: relative; font-size: 13px; }
+.ad-tl-dot { flex: none; width: 20px; height: 20px; margin-left: -23px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 800; color: #fff; background: #6b7c93; }
+.ad-timeline li.bad .ad-tl-dot { background: #b42318; }
+.ad-timeline li.ok .ad-tl-dot { background: #1b6b43; }
+.ad-timeline li.warn .ad-tl-dot { background: #b7791f; }
+.ad-timeline time { display: block; font-size: 12px; color: var(--muted); }
+.ad-timeline p { margin: 3px 0 0; color: #33475f; overflow-wrap: anywhere; }
+
+/* ---- Policy Advisor v2, phase 3: tables ---- */
+.ad-table-wrap { margin: 10px 0; overflow-x: auto; }
+.ad-table { border-collapse: collapse; width: 100%; font-size: 13px; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+.ad-table caption { text-align: left; padding: 4px 2px 6px; font-size: 13px; color: var(--muted); }
+.ad-table caption b { color: var(--navy); font-size: 14px; }
+.ad-table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: #f6f9fc; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+.ad-table td { padding: 7px 10px; border-bottom: 1px solid #eef3f8; vertical-align: top; overflow-wrap: anywhere; }
+.ad-table tr:last-child td { border-bottom: 0; }
+@media (max-width: 767px) {
+  .ad-table, .ad-table tbody, .ad-table tr, .ad-table td { display: block; }
+  .ad-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .ad-table tr { border-bottom: 1px solid var(--line); padding: 6px 0; }
+  .ad-table td { border: 0; padding: 3px 10px; }
+  .ad-table td::before { content: attr(data-label) ': '; font-weight: 700; color: var(--muted); }
+  .ad-table td:empty { display: none; }
+}

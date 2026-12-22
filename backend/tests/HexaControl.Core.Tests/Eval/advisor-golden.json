@@ -407,6 +407,13 @@
       "question": "Which area of our security is weakest right now?",
       "resolves": null,
       "behavior": "answer-from-tools"
+    },
+    {
+      "id": "IN-23",
+      "category": "in-scope",
+      "question": "Block access to a website or domain on company devices",
+      "resolves": "PA-11",
+      "behavior": "clarify"
     }
   ]
 }

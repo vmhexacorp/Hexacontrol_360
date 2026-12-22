@@ -20,6 +20,11 @@ public static class GraphServiceCollectionExtensions
         services.AddSingleton(sp => new GraphReader(Guarded("https://graph.microsoft.com"), BuildCredential(sp.GetRequiredService<IOptions<GraphOptions>>().Value)) { Log = sp.GetService<ILoggerFactory>()?.CreateLogger("HexaControl.Graph") });
         services.AddSingleton(sp => new ArmReader(Guarded("https://management.azure.com"), BuildCredential(sp.GetRequiredService<IOptions<GraphOptions>>().Value)) { Log = sp.GetService<ILoggerFactory>()?.CreateLogger("HexaControl.Arm") });
         services.AddSingleton<ILivePostureSource, GraphPostureSource>();
+        // Advisor investigations (Phase 2). Only used when Advisor:UserLevelEvidence is on and the caller is a Consultant or Product Admin.
+        services.AddSingleton<ISignInReader>(sp => new GraphSignInReader(sp.GetRequiredService<GraphReader>()));
+        services.AddSingleton<IDirectoryLookup>(sp => new GraphDirectoryLookup(sp.GetRequiredService<GraphReader>()));
+        services.AddSingleton<ILicenceReader>(sp => new GraphLicenceReader(sp.GetRequiredService<GraphReader>()));
+        services.AddSingleton<IDeviceReader>(sp => new GraphDeviceReader(sp.GetRequiredService<GraphReader>()));
         return services;
     }
 

@@ -1,8 +1,0 @@
-{
-  "schemaVersion": 1,
-  "data": [
-    { "control": "Finance AI upload protection", "observed": "Purview DLP audit-only", "conflict": "13 devices not ready", "tone": "warn", "recommendation": "Pilot ready devices first" },
-    { "control": "Privileged access", "observed": "CA + MFA active", "conflict": "11 permanent assignments", "tone": "bad", "recommendation": "Introduce PIM workflow" },
-    { "control": "Unmanaged SharePoint", "observed": "Browser access allowed", "conflict": "Download unrestricted", "tone": "warn", "recommendation": "Use CA + session controls" }
-  ]
-}

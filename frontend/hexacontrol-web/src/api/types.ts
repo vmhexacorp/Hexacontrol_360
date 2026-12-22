@@ -76,6 +76,7 @@ export interface ScenarioInfo {
   prompt: string
   objective: string
   status?: 'draft-pending-SME'
+  parameter?: string | null
 }
 export interface ScenarioCatalogue {
   scenarios: ScenarioInfo[]
@@ -84,6 +85,7 @@ export interface ScenarioCatalogue {
 }
 
 export interface AdvisorRequest {
+  target?: string | null
   scenarioId?: string
   prompt?: string
   scope: string
@@ -98,6 +100,8 @@ export interface Recommendation {
 }
 
 export interface AdvisorResult {
+  /** The website or domain a scenario such as "Block a website" is about. */
+  target?: string | null
   scenarioId: string
   objective: string
   scope: ScopeOption
@@ -125,7 +129,18 @@ export interface ChatRequest {
   scope: string
   mode: string
   history: ChatTurn[]
+  /** People, groups and devices chosen with @. The only way a name is sent: free-text names are not used. */
+  picked?: PickedEntity[]
+  /** The browser's IANA time zone, so "yesterday" means the user's yesterday. */
+  timeZone?: string
+  /** From the previous answer, so a follow-up such as "and last week?" keeps its subject. */
+  context?: AnswerContext
+  previousType?: RequestType
 }
+export type EntityType = 'user' | 'group' | 'device'
+export interface PickedEntity { type: EntityType; id: string; label: string }
+export interface DirectoryEntity extends PickedEntity { detail?: string | null }
+export interface LookupResponse { items: DirectoryEntity[]; missingPermissions: string[] }
 /** source "agent": model used read-only tenant tools; "llm": model chose the scenario, engine built result.
  *  "fallback": LLM unavailable, deterministic answer. */
 export interface AdvisorNarrative {
@@ -151,6 +166,53 @@ export interface ChatResponse {
   tier?: 'validated' | 'ai-suggested' | 'general' | null
   /** Citations chosen by the server from the guidance library, never by the model. */
   sources?: GuidanceSource[] | null
+  /** The answer card (spec section 6). Older servers do not send it, so the page falls back to the fields above. */
+  answer?: AdvisorAnswer | null
+}
+
+export type RequestType = 'GENERAL_KNOWLEDGE' | 'TENANT_QUERY' | 'INVESTIGATION' | 'REPORT' | 'CHANGE_DRAFT'
+export type AnswerStatus = 'answered' | 'needs_clarification' | 'partial' | 'unsupported' | 'error'
+export type Confidence = 'confirmed' | 'likely' | 'unknown'
+
+/** Where an answer came from. missingPermissions names a refused permission so "no access" is never shown as "no results". */
+export interface EvidenceItem {
+  workload: string
+  source: string
+  collectedAt: string
+  scope: string
+  missingPermissions: string[]
+  limits: string[]
+}
+export interface AnswerBlock {
+  kind: 'Metrics' | 'Table' | 'Timeline' | 'Steps' | 'PolicyDraft' | 'Links'
+  title?: string | null
+  timeline?: TimelineItem[] | null
+  table?: TableData | null
+  items?: string[] | null
+  links?: GuidanceSource[] | null
+  policy?: AdvisorResult | null
+  metrics?: { label: string; value: string }[] | null
+}
+/** Rows holds the first page (50). total is the full count. Pageable tables load more from the answer's rows endpoint. Cells are plain text. */
+export interface TableData { columns: string[]; rows: string[][]; total: number; pageable?: boolean }
+export interface RowsResponse { rows: string[][]; total: number; offset: number }
+export interface TimelineItem { at: string; title: string; detail?: string | null; status: 'ok' | 'warn' | 'bad' }
+export interface AnswerContext { userToken?: string | null; groupToken?: string | null; from?: string | null; to?: string | null; eventId?: string | null; app?: string | null; rule?: string | null; topic?: string | null; filter?: string | null; domain?: string | null; goal?: string | null; scopeId?: string | null; modeId?: string | null; scenario?: string | null }
+export interface NextAction { label: string; kind: 'ask' | 'export' | 'draft' | 'portal_link'; value: string }
+export interface AdvisorAnswer {
+  requestType: RequestType
+  status: AnswerStatus
+  headline: string
+  confidence: Confidence
+  evidence: EvidenceItem[]
+  blocks: AnswerBlock[]
+  unknowns: string[]
+  nextActions: NextAction[]
+  context: AnswerContext
+  /** "Documentation, not your tenant" for library answers. */
+  label?: string | null
+  /** Id of the table copy kept on the server for 30 minutes, for paging and the CSV download. */
+  exportId?: string | null
 }
 
 export interface GuidanceSource { id: string; title: string; url: string }
@@ -219,7 +281,7 @@ export interface ApprovalPackage {
   evidence: string[]
   rollback: string
 }
-export type Decision = 'approve' | 'request-change' | 'submitted' | 'withdrawn' | 'integrity-failure'
+export type Decision = 'approve' | 'request-change' | 'submitted' | 'withdrawn' | 'integrity-failure' | 'investigation' | 'lookup' | 'export'
 export interface AuditEvent {
   id: string
   utc: string
@@ -264,6 +326,7 @@ export interface ChangePackage {
   rollback: string
   catalogueVersion: string
   draftPendingSme: boolean
+  target?: string | null
 }
 export interface ChangeRequest {
   id: string
@@ -279,6 +342,6 @@ export interface ChangeRequest {
   decisionComment?: string | null
 }
 export interface ChangeRequestView { request: ChangeRequest; isMine: boolean; canDecide: boolean }
-export interface SubmitChange { scenarioId: string; scope: string; mode: string; note?: string }
+export interface SubmitChange { scenarioId: string; scope: string; mode: string; note?: string; target?: string | null }
 export interface ChangeDecisionResult { request: ChangeRequest; outcome: string; productionChange: false; auditEvent: AuditEvent }
 export interface AuditVerification { ok: boolean; checked: number; brokenAtIndex: number | null; note: string }

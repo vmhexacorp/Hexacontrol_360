@@ -50,7 +50,13 @@ public sealed class AdvisorLlmOptions
 // ---- Chat contract ----
 
 public sealed record ChatTurn(string Role, string Content);
-public sealed record ChatRequest(string? Message, string? Scope, string? Mode, IReadOnlyList<ChatTurn>? History);
+/// <summary>
+/// Picked: entities chosen with @ (the only way a person or group is named). TimeZone: the browser's IANA zone, for "yesterday".
+/// Context and PreviousType come from the previous answer so a follow-up such as "and last week?" keeps its subject.
+/// </summary>
+public sealed record ChatRequest(
+    string? Message, string? Scope, string? Mode, IReadOnlyList<ChatTurn>? History,
+    IReadOnlyList<PickedEntity>? Picked = null, string? TimeZone = null, AnswerContext? Context = null, string? PreviousType = null);
 
 /// <summary>
 /// Source is "llm" (model picked the scenario, engine built the result), "fallback" (LLM unavailable or rejected,
@@ -60,7 +66,7 @@ public sealed record ChatResponse(
     string Source, string Intent, string Message, AdvisorResult? Result, string? ClarifyingQuestion,
     string? Notice, IReadOnlyList<ScenarioInfo>? SupportedScenarios, string CatalogueVersion,
     AdvisorNarrative? Narrative = null, IReadOnlyList<string>? Steps = null,
-    string? Tier = null, IReadOnlyList<GuidanceSource>? Sources = null);
+    string? Tier = null, IReadOnlyList<GuidanceSource>? Sources = null, AdvisorAnswer? Answer = null);
 
 /// <summary>How much to trust an agent answer. "validated": built from a catalogue scenario. "ai-suggested": from the guidance library only. "general": neither.</summary>
 public static class AnswerTiers
@@ -212,18 +218,106 @@ public sealed class DailyTokenCapExceededException(string message) : Exception(m
 /// </summary>
 public sealed class AdvisorChatService(
     DemoService demo, AdvisorLlmOptions options, TimeProvider clock, ILogger<AdvisorChatService> log, IAdvisorLlm? llm = null,
-    AdvisorAgent? agent = null)
+    AdvisorAgent? agent = null, AdvisorFeatureOptions? features = null, InvestigationService? investigation = null, LicenceService? licences = null, DeviceService? devices = null)
 {
     private readonly ConcurrentDictionary<string, (DateOnly Day, int Tokens)> _usage = new();
 
     public bool LlmEnabled => llm is not null && options.Mode != AdvisorLlmModes.Deterministic;
 
-    public async Task<ChatResponse> ChatAsync(ChatRequest req, string userId, CancellationToken ct)
+    /// <param name="canSeeUserLevel">True for Consultant and ProductAdmin. Defaults to false so a caller that forgets the role check is refused, not served.</param>
+    public async Task<ChatResponse> ChatAsync(ChatRequest req, string userId, CancellationToken ct, bool canSeeUserLevel = false)
     {
         var message = (req.Message ?? "").Trim();
         if (message.Length == 0) throw new ArgumentException("Message is required.");
         if (message.Length > options.MaxInputChars) throw new ArgumentException($"Message is longer than {options.MaxInputChars} characters.");
 
+        var now = clock.GetUtcNow();
+        var picked = req.Picked ?? [];
+        if (picked.Count > 5 || picked.Any(p => !LookupQuery.Types.Contains(p.Type) || (p.Label ?? "").Length is 0 or > 128 || !Guid.TryParse(p.Id, out _)))
+            throw new ArgumentException("A picked item is not valid.");
+
+        var type = RequestClassifier.Classify(message);
+        // "and last week?" after an investigation is still the same investigation.
+        if (type != RequestTypes.Investigation && req.PreviousType == RequestTypes.Investigation && TimeRangeParser.TimeOnly.IsMatch(message))
+            type = RequestTypes.Investigation;
+        // "Who is missing E5?" after a licence answer is still a licence question.
+        if (type == RequestTypes.ChangeDraft && req.PreviousType is RequestTypes.TenantQuery or RequestTypes.Report
+            && picked.Count > 0 && LicenceService.IsLicenceQuestion(message, req.PreviousType, true))
+            type = RequestTypes.TenantQuery;
+        // "Show only non-compliant" after a device report is still the device report.
+        if (type == RequestTypes.ChangeDraft && req.Context?.Topic == "devices" && DeviceService.IsFilterFollowUp(message))
+            type = RequestTypes.Report;
+        var engine = await demo.AdvisorAsync(ct);
+        var version = engine.CatalogueVersion;
+
+        // "Is my tenant ready to enforce this?": the Readiness page checks applied to one plan. Deterministic, no AI.
+        if (type == RequestTypes.ChangeDraft && ReadinessAnswer.IsQuestion(message))
+            return ReadinessAnswer.Run(message, req.Context, engine, await demo.ReadinessAsync(ct), now);
+
+        // "Block example.com": a guided, deterministic flow. The AI is never called and nothing is read from the tenant.
+        if (UrlBlock.Applies(message, type, req.Context))
+            return UrlBlock.Run(req, message, engine, now);
+
+        // Questions that need user-level tenant evidence are decided here, on the server, before any model call.
+        if (RequestTypes.NeedsUserLevel(type))
+        {
+            if (!canSeeUserLevel) throw new UserLevelForbiddenException();
+            if (type == RequestTypes.Investigation && features?.UserLevelEvidence == true && investigation is not null)
+            {
+                var inv = await investigation.RunAsync(req, message, userId, ct);   // deterministic: the AI is never called
+                var intent = inv.Status == AnswerStatus.NeedsClarification ? LlmIntents.Clarify : LlmIntents.Answer;
+                return new ChatResponse("deterministic", intent, intent == LlmIntents.Clarify ? "" : inv.Headline, null,
+                    intent == LlmIntents.Clarify ? inv.Headline : null, null, null, version, Answer: inv);
+            }
+            if (type is RequestTypes.TenantQuery or RequestTypes.Report && features?.UserLevelEvidence == true && licences is not null
+                && LicenceService.IsLicenceQuestion(message, req.PreviousType, picked.Count > 0))
+            {
+                var lic = await licences.RunAsync(req, message, userId, ct);   // deterministic: the AI is never called
+                var intent = lic.Status == AnswerStatus.NeedsClarification ? LlmIntents.Clarify : LlmIntents.Answer;
+                return new ChatResponse("deterministic", intent, intent == LlmIntents.Clarify ? "" : lic.Headline, null,
+                    intent == LlmIntents.Clarify ? lic.Headline : null, null, null, version, Answer: lic);
+            }
+            if (type is RequestTypes.TenantQuery or RequestTypes.Report && features?.UserLevelEvidence == true && devices is not null
+                && (DeviceService.IsDeviceQuestion(message) || (req.Context?.Topic == "devices" && DeviceService.IsFilterFollowUp(message))))
+            {
+                var dev = await devices.RunAsync(req, message, userId, ct);   // deterministic: the AI is never called
+                return new ChatResponse("deterministic", LlmIntents.Answer, dev.Headline, null, null, null, null, version, Answer: dev);
+            }
+            var a = AnswerBuilder.UserLevelUnavailable(type, features?.UserLevelEvidence == true, now);
+            return new ChatResponse("deterministic", LlmIntents.OutOfScope, a.Headline, null, null, null, null, version, Answer: a);
+        }
+
+        // Identifiers never reach the AI: history first, then the message, so tokens are numbered the same way every turn.
+        var tok = new Tokeniser();
+        foreach (var p in picked) tok.RegisterEntity(p.Type, p.Label);
+        var safeHistory = (req.History ?? [])
+            .Where(t => t.Role is "user" or "assistant" && !string.IsNullOrWhiteSpace(t.Content))
+            .TakeLast(options.MaxHistoryTurns)
+            .Select(t => new ChatTurn(t.Role, Truncate(tok.Tokenise(t.Content), options.MaxInputChars)))
+            .ToList();
+        var aiMessage = tok.Tokenise(message);
+
+        var resp = await ChatCoreAsync(req, userId, message, aiMessage, safeHistory, ct);
+
+        resp = resp with
+        {
+            Message = tok.Restore(resp.Message),
+            ClarifyingQuestion = resp.ClarifyingQuestion is null ? null : tok.Restore(resp.ClarifyingQuestion),
+            Notice = resp.Notice is null ? null : tok.Restore(resp.Notice),
+            Steps = resp.Steps?.Select(tok.Restore).ToList(),
+            Narrative = resp.Narrative is null ? null : new AdvisorNarrative(
+                tok.Restore(resp.Narrative.Summary),
+                resp.Narrative.Items.Select(i => new NarrativeItem(i.ControlId, tok.Restore(i.Text))).ToList(),
+                resp.Narrative.Risks.Select(tok.Restore).ToList(),
+                resp.Narrative.NextSteps.Select(tok.Restore).ToList()),
+        };
+        var scopeLabel = engine.Catalogue().Scopes.FirstOrDefault(s => s.Id == req.Scope)?.Label;
+        return resp with { Answer = AnswerBuilder.From(resp, type, now, scopeLabel) };
+    }
+
+    private async Task<ChatResponse> ChatCoreAsync(
+        ChatRequest req, string userId, string message, string aiMessage, IReadOnlyList<ChatTurn> history, CancellationToken ct)
+    {
         var engine = await demo.AdvisorAsync(ct);
         var version = engine.CatalogueVersion;
         var advisorReq = new AdvisorRequest(null, message, req.Scope, req.Mode);
@@ -242,12 +336,6 @@ public sealed class AdvisorChatService(
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
 
-            var history = (req.History ?? [])
-                .Where(t => t.Role is "user" or "assistant" && !string.IsNullOrWhiteSpace(t.Content))
-                .TakeLast(options.MaxHistoryTurns)
-                .Select(t => new ChatTurn(t.Role, Truncate(t.Content, options.MaxInputChars)))
-                .ToList();
-
             // Tool-using agent first. Its answer is guard-checked; any failure falls through to the guarded select-and-narrate path below.
             if (agent is not null && options.AgentEnabled)
             {
@@ -255,7 +343,7 @@ public sealed class AdvisorChatService(
                 {
                     using var agentTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     agentTimeout.CancelAfter(TimeSpan.FromSeconds(options.AgentTimeoutSeconds));
-                    var a = await agent.RunAsync(message, history, scope.Id, mode.Id, () => EnforceDailyCap(userId), t => RecordUsage(userId, t), agentTimeout.Token);
+                    var a = await agent.RunAsync(aiMessage, history, scope.Id, mode.Id, () => EnforceDailyCap(userId), t => RecordUsage(userId, t), agentTimeout.Token);
                     if (a is not null) return AgentResponse(a, version);
                 }
                 catch (Exception e) when (e is not (ArgumentException or DailyTokenCapExceededException)
@@ -266,7 +354,7 @@ public sealed class AdvisorChatService(
                 }
             }
 
-            var sel = await llm!.SelectAsync(new LlmPrompt(message, history, catalogue.Scenarios, scope, mode, version), timeout.Token);
+            var sel = await llm!.SelectAsync(new LlmPrompt(aiMessage, history, catalogue.Scenarios.Where(s => s.Parameter is null).ToList(), scope, mode, version), timeout.Token);
             RecordUsage(userId, sel.TotalTokens);
 
             var summary = Truncate(sel.Summary ?? "", 1200);
@@ -274,10 +362,10 @@ public sealed class AdvisorChatService(
             {
                 case LlmIntents.Recommend:
                     // Validator: the id must exist in the catalogue. The engine rebuilds every structured field.
-                    var scenario = catalogue.Scenarios.FirstOrDefault(s => s.ScenarioId.Equals(sel.ScenarioId, StringComparison.OrdinalIgnoreCase))
+                    var scenario = catalogue.Scenarios.FirstOrDefault(s => s.Parameter is null && s.ScenarioId.Equals(sel.ScenarioId, StringComparison.OrdinalIgnoreCase))
                         ?? throw new LlmRejectedException($"Model returned unknown scenarioId '{sel.ScenarioId}'.");
                     var result = engine.Analyse(advisorReq with { ScenarioId = scenario.ScenarioId }, clock.GetUtcNow());
-                    var narrative = await TryNarrateAsync(message, history, result, userId, ct);
+                    var narrative = await TryNarrateAsync(aiMessage, history, result, userId, ct);
                     return new ChatResponse("llm", LlmIntents.Recommend,
                         summary.Length > 0 ? summary : result.Objective, result, null, null, null, version, narrative);
                 case LlmIntents.Clarify when !string.IsNullOrWhiteSpace(sel.ClarifyingQuestion):
@@ -384,3 +472,6 @@ public sealed class AdvisorChatService(
 }
 
 public sealed class LlmRejectedException(string message) : Exception(message);
+
+/// <summary>A Viewer asked a question that needs user-level evidence. Mapped to HTTP 403.</summary>
+public sealed class UserLevelForbiddenException() : Exception("Your role does not allow user-level questions.");

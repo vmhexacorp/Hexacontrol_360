@@ -7,7 +7,7 @@ import { useCan } from '../auth/roles'
 
 const STATUS: Record<ChangeStatus, string> = { Pending: 'Waiting for decision', Approved: 'Approved', ChangeRequested: 'Changes requested', Withdrawn: 'Withdrawn' }
 const DECISION: Record<Decision, string> = {
-  approve: 'Approved', 'request-change': 'Change requested', submitted: 'Submitted', withdrawn: 'Withdrawn', 'integrity-failure': 'Integrity check failed',
+  approve: 'Approved', 'request-change': 'Change requested', submitted: 'Submitted', withdrawn: 'Withdrawn', 'integrity-failure': 'Integrity check failed', investigation: 'Advisor investigation', lookup: 'Advisor lookup', export: 'Advisor export',
 }
 const utc = (s: string) => new Date(s).toISOString().replace('T', ' ').slice(0, 19)
 

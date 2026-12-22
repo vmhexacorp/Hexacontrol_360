@@ -59,3 +59,34 @@ Phase 1 delivers: answer contract, new layout, tokeniser, role checks, and movin
 2. **Tests**: tokeniser tests with a fake AI client that records every payload and proves no identifier reaches it (acceptance test 5); existing tests keep passing.
 3. **Frontend**: `AdvisorShell`, `TaskRail`, `Composer`, `ContextChips`, `AnswerCard`, `EvidencePanel`, and the `PolicySteps` / `ChangeStepper` blocks, moved from `AdvisorOutput`. Responsive at 1200 / 768 / 320 px, with `aria-live`, and the empty, loading, clarification, error and sample-data states.
 4. Report and stop. Phases 2 to 6 follow one at a time.
+
+## 6. Status after Phase 1 (2026-12-22)
+
+Closed: G1 (classifier), G2 (answer contract), G3 (tokeniser), G6 (CSV neutralising helper), G7 (role check and rate limit), G11 (screen shell, answer card, evidence, stepper).
+Still open: G4 (user-level readers, Phases 2 to 4), G5 (picker and lookup, Phase 2), G8 (audit events, Phase 2), G9 (OData escaping, Phase 2), G10 (URL block scenario, Phase 5), G12 (evaluation set by request type, Phase 6), G13 (git: baseline exists; no root .gitignore, build output is tracked).
+
+## 7. Status after Phase 2 (2026-12-22)
+
+Closed: G5 (picker and lookup), G8 (investigation audit events), G9 (OData escaping and range validation) and the sign-in part of G4.
+Still open: G4 for licences (Phase 3) and Windows devices (Phase 4), export endpoint (Phase 3), G10, G12, G13. Real-tenant checks listed in HANDOFF.md.
+
+## 8. Status after Phase 3 (2026-12-22)
+
+Closed: G6 (export endpoint with audited downloads) and the licence part of G4. Table paging and the CSV store are reusable for Phase 4.
+Still open: Windows device report (Phase 4), G10 (URL block scenario, Phase 5), G12 (evaluation set by request type, Phase 6), G13 (git hygiene). Real-tenant checks are listed in HANDOFF.md.
+
+## 9. Status after Phase 4 (2026-12-22)
+
+Closed: the Windows device report (acceptance test 3), with CSV export and filters. Open: G10 (URL block scenario, Phase 5), G12 (evaluation set, Phase 6), G13 (git hygiene: bin/obj tracked, no .gitignore). New: intermittent 500 in `Approval_decision_requires_Consultant(ProductAdmin)` to diagnose. Live-tenant run still waits for written approval (D3).
+
+## 10. Status after Phase 5 (2026-12-22)
+
+Closed: G10 (URL / domain block draft with approval). Open: SME review of PA-11 wording and portal steps; reading the prerequisites from the tenant (all show Unknown); G12 (evaluation set by request type, Phase 6); G13 (git hygiene); the intermittent approval test failure noted in section 9.
+
+## 11. Status after Phase 6 (2026-12-22)
+
+Closed: readiness question, G12 (evaluation set by request type), docs (`POLICY_ADVISOR_GUIDE.md`). Still open: SME review of PA-02..PA-11 wording; reading Block prerequisites from the tenant; G13 (git hygiene); real-tenant checks (D3); intermittent approval API test; shared cache for exports; rebuilding the deployment zip.
+
+## 12. Update (2026-12-22)
+
+The intermittent approval API test failure (sections 9 and 10) is fixed: it was test hosts sharing one audit file, not a product bug. Deployment zip rebuilt with the Advisor work. Still open: SME review of PA-02..PA-11, tenant reads for Block prerequisites, G13 git hygiene, real-tenant checks (D3).
