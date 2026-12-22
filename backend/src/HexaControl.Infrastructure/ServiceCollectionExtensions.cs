@@ -44,7 +44,21 @@ public static class ServiceCollectionExtensions
             services.AddSingleton<ISignInReader, DemoSignInReader>();
             services.AddSingleton<ILicenceReader, DemoLicenceReader>();
             services.AddSingleton<IDeviceReader, DemoDeviceReader>();
+            services.AddSingleton<ISignInEvidenceSource>(sp => FakeSignInSource.Standard(sp.GetRequiredService<TimeProvider>().GetUtcNow()));
         }
+
+        // ENG-002 sign-in investigation. Access control and audit are registered first and are what every route goes through.
+        var inv = new InvestigationOptions();
+        config.GetSection("Investigations:SignIn").Bind(inv);
+        inv.TenantId ??= config["Graph:TenantId"] ?? config["AzureAd:TenantId"];
+        inv.RequireTenantClaim = (config["Auth:Mode"] ?? "Entra") != "Dev";
+        services.AddSingleton(inv);
+        services.AddSingleton(sp => new InvestigationAudit(sp.GetRequiredService<IAuditStore>(), inv, sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new InvestigationAccess(inv, sp.GetRequiredService<InvestigationAudit>()));
+        services.AddSingleton(sp => new SubjectScope(sp.GetRequiredService<ISignInEvidenceSource>(), inv));
+        services.AddSingleton(sp => new CaseStore(inv, sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new SignInCaseService(sp.GetRequiredService<ISignInEvidenceSource>(), sp.GetRequiredService<SubjectScope>(),
+            sp.GetRequiredService<CaseStore>(), sp.GetRequiredService<InvestigationAudit>(), inv, sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<AnswerStore>();
         services.AddSingleton(sp => new LicenceService(sp.GetRequiredService<ILicenceReader>(), sp.GetRequiredService<IAuditStore>(), sp.GetRequiredService<AnswerStore>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new DeviceService(sp.GetRequiredService<IDeviceReader>(), sp.GetRequiredService<IAuditStore>(), sp.GetRequiredService<AnswerStore>(), sp.GetRequiredService<TimeProvider>()));

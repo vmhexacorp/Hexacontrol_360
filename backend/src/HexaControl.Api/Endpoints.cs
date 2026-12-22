@@ -92,7 +92,9 @@ public static class Endpoints
             try { return Results.Ok(s.Decide(oid, name, r)); }
             catch (ArgumentException e) { return Results.Problem(title: "Invalid decision", detail: e.Message, statusCode: 400); }
         }).RequireAuthorization("Consultant");
-        api.MapGet("/audit", (DemoService s) => s.Audit());
+        // Sign-in investigation events are for Product Admin only; change-request and other events stay visible as before.
+        api.MapGet("/audit", (DemoService s, ClaimsPrincipal u) =>
+            u.IsInRole("ProductAdmin") ? s.Audit() : s.Audit().Where(e => e.Decision != InvestigationAudit.Decision).ToList());
         api.MapGet("/audit/verify", (DemoService s) => s.VerifyAudit());
 
         // Change requests: advisor plan -> human approval. Recommendation only; ProductionChange is always false.
@@ -107,6 +109,8 @@ public static class Endpoints
             Change(() => Results.Ok(c.Decide(Oid(u), Name(u), id, r)))).RequireAuthorization("Consultant");
         api.MapPost("/changes/{id}/withdraw", (string id, ChangeRequestService c, ClaimsPrincipal u) =>
             Change(() => Results.Ok(c.Withdraw(Oid(u), Name(u), id)))).RequireAuthorization("Consultant");
+
+        api.MapSignInInvestigation();
 
         api.MapGet("/connectors", (DemoService s, CancellationToken ct) => s.ConnectorsAsync(ct));
         api.MapPost("/connectors/simulate-connection", (DemoService s, CancellationToken ct) =>

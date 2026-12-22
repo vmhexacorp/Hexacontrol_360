@@ -44,6 +44,13 @@ builder.Services.Configure<Microsoft.AspNetCore.RateLimiting.RateLimiterOptions>
             ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
         _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions { PermitLimit = 90, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })));
 
+// ENG-002 sign-in investigation routes: per-user limit, in addition to the shared Graph reporting limiter.
+builder.Services.Configure<Microsoft.AspNetCore.RateLimiting.RateLimiterOptions>(o =>
+    o.AddPolicy("investigation", ctx => System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+        ctx.User.FindFirst("oid")?.Value ?? ctx.User.FindFirst("http://schemas.microsoft.com/identity/claims/objectidentifier")?.Value
+            ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+        _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("Investigations:SignIn:RequestsPerMinute", 30), Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })));
+
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p

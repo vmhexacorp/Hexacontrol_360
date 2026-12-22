@@ -14,8 +14,14 @@ public interface IAuditStore
 public static class AuditHash
 {
     public const string Genesis = "GENESIS";
-    public static string Compute(string prev, AuditEvent e) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-        System.Text.Encoding.UTF8.GetBytes(string.Join('|', prev, e.Id, e.Utc.ToUniversalTime().ToString("O"), e.UserObjectId, e.UserDisplayName, e.PackageId, e.Decision, e.Comment, e.Outcome))));
+    public static string Compute(string prev, AuditEvent e)
+    {
+        var text = string.Join('|', prev, e.Id, e.Utc.ToUniversalTime().ToString("O"), e.UserObjectId, e.UserDisplayName, e.PackageId, e.Decision, e.Comment, e.Outcome);
+        // The investigation fields are part of the hash only when present, so events written before they existed still verify.
+        if (e.SubjectObjectId is not null || e.TenantId is not null || e.CaseId is not null || e.Window is not null || e.Action is not null || e.ResultCount is not null)
+            text += "|" + string.Join('|', e.SubjectObjectId, e.TenantId, e.CaseId, e.Window, e.Action, e.ResultCount);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+    }
 }
 
 /// <summary>

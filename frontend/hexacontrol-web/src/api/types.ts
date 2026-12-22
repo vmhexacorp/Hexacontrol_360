@@ -281,7 +281,7 @@ export interface ApprovalPackage {
   evidence: string[]
   rollback: string
 }
-export type Decision = 'approve' | 'request-change' | 'submitted' | 'withdrawn' | 'integrity-failure' | 'investigation' | 'lookup' | 'export'
+export type Decision = 'approve' | 'request-change' | 'submitted' | 'withdrawn' | 'integrity-failure' | 'investigation' | 'lookup' | 'export' | 'signin-investigation'
 export interface AuditEvent {
   id: string
   utc: string
@@ -345,3 +345,78 @@ export interface ChangeRequestView { request: ChangeRequest; isMine: boolean; ca
 export interface SubmitChange { scenarioId: string; scope: string; mode: string; note?: string; target?: string | null }
 export interface ChangeDecisionResult { request: ChangeRequest; outcome: string; productionChange: false; auditEvent: AuditEvent }
 export interface AuditVerification { ok: boolean; checked: number; brokenAtIndex: number | null; note: string }
+
+
+// ---- ENG-002 sign-in investigation (/investigate/signin) ----
+export interface SignInStatus {
+  enabled: boolean
+  roleAllowed: boolean
+  defaultHalfWindowMinutes: number
+  maxWindowDays: number
+  maxEvents: number
+  retentionDays: number
+  apps: string[]
+}
+export interface SignInUser { id: string; displayName: string; userPrincipalName: string; enabled: boolean }
+export interface SignInLookup { users: SignInUser[]; state: string; missingPermissions: string[]; notes: string[] }
+export interface SignInSearchRequest {
+  subjectUserId: string
+  date: string
+  endDate?: string | null
+  time?: string | null
+  halfWindowMinutes?: number | null
+  timeZone?: string | null
+  app?: string | null
+  correlationId?: string | null
+}
+export interface CaPolicyResult { name: string; result: string; grantControls: string[]; sessionControls: string[]; isReportOnly: boolean }
+export type SignInOutcome = 'success' | 'failure' | 'interrupted'
+/** Text fields come from Microsoft's record and from tenant names: untrusted, render as text only. */
+export interface SignInEventRow {
+  id: string
+  timeUtc: string
+  app: string
+  client?: string | null
+  correlationId?: string | null
+  requestId: string
+  outcome: SignInOutcome
+  errorCode: number
+  failureReason?: string | null
+  additionalDetails?: string | null
+  caStatus?: string | null
+  caPolicies: CaPolicyResult[] | null
+  ip?: string | null
+  location?: string | null
+  deviceId?: string | null
+  deviceName?: string | null
+  requirement?: string | null
+}
+export type SignInState = 'ok' | 'no-events' | 'no-permission' | 'no-licence' | 'outside-retention' | 'throttled' | 'connector-off' | 'error'
+export interface SignInCase {
+  caseId: string
+  tenantId: string
+  subjectUserId: string
+  subjectDisplayName: string
+  windowUtc: { from: string; to: string }
+  timeZone: string
+  appFilter?: string | null
+  events: SignInEventRow[]
+  selectedSignInIds: string[]
+  evidenceStatus: 'COMPLETE' | 'PARTIAL' | 'UNAVAILABLE'
+  state: SignInState
+  findings: { type: string; certainty: 'CONFIRMED' | 'LIKELY' | 'UNKNOWN'; rank: number; evidenceIds: string[]; summary: string }[]
+  recommendedChecks: { text: string; portalUrl?: string | null; validate: string }[]
+  limitations: string[]
+  missingPermissions: string[]
+  collectedAt: string
+  changeStatus: 'NOT_DEPLOYED'
+  interpretedScope: string
+  truncated: boolean
+}
+export interface SignInEventView {
+  event: SignInEventRow
+  applied: CaPolicyResult[] | null
+  reportOnly: CaPolicyResult[] | null
+  caDetailsAvailable: boolean
+  notes: string[]
+}

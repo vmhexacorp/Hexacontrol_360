@@ -1,0 +1,29 @@
+{
+  "@odata.nextLink": "https://graph.microsoft.com/v1.0/auditLogs/signIns?$filter=page2&$skiptoken=abc",
+  "value": [
+    {
+      "id": "11111111-aaaa-4aaa-8aaa-000000000001",
+      "createdDateTime": "2026-12-21T04:58:00Z",
+      "userPrincipalName": "alex.example@example.com",
+      "appDisplayName": "Microsoft Teams",
+      "clientAppUsed": "Browser",
+      "correlationId": "c0000000-0000-4000-8000-000000000001",
+      "ipAddress": "203.0.113.9",
+      "location": { "city": "Pune", "state": "Maharashtra", "countryOrRegion": "IN" },
+      "conditionalAccessStatus": "failure",
+      "authenticationRequirement": "singleFactorAuthentication",
+      "status": { "errorCode": 53000, "failureReason": "Device is not in required device state", "additionalDetails": "The device is not compliant." },
+      "deviceDetail": { "deviceId": "dev-1", "displayName": "ALEX-LAPTOP", "isCompliant": false },
+      "appliedConditionalAccessPolicies": [
+        { "id": "p1", "displayName": "Require compliant device (example)", "result": "failure", "enforcedGrantControls": ["compliantDevice"], "enforcedSessionControls": [] },
+        { "id": "p2", "displayName": "Report-only: block unknown locations (example)", "result": "reportOnlyFailure", "enforcedGrantControls": ["block"], "enforcedSessionControls": ["signInFrequency"] }
+      ]
+    },
+    {
+      "id": "11111111-aaaa-4aaa-8aaa-000000000002",
+      "createdDateTime": "2026-12-21T05:01:00Z",
+      "appDisplayName": "Microsoft Teams",
+      "status": { "errorCode": 50076, "failureReason": "Strong Authentication is required." }
+    }
+  ]
+}

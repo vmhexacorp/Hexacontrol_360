@@ -450,3 +450,59 @@ h1,h2,h3{line-height:1.2}
   .ad-table td::before { content: attr(data-label) ': '; font-weight: 700; color: var(--muted); }
   .ad-table td:empty { display: none; }
 }
+
+/* ---- ENG-002 sign-in investigation ---- */
+.ad-rail-link { display: block; font-size: 13px; padding: 8px 10px; border-radius: 10px; color: var(--blue); font-weight: 700; text-decoration: none; border: 1px solid #cfe0ee; }
+.ad-rail-link:hover, .ad-rail-link:focus-visible { background: #eaf3fb; }
+.si-form { margin-top: 12px; }
+.si-form label { display: grid; gap: 4px; font-size: 13px; font-weight: 700; color: var(--navy); }
+.si-form input, .si-form .select { font: inherit; font-weight: 400; padding: 9px 10px; border: 1px solid #a8bfd2; border-radius: var(--radius-ctl); background: #fff; color: var(--navy); min-width: 0; }
+.si-form input:focus-visible, .si-form .select:focus-visible, .si-timeline button:focus-visible, .si-people button:focus-visible { outline: 2px solid #7fb4dc; outline-offset: 1px; }
+.si-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin: 8px 0; }
+.si-row label { flex: 1; min-width: 220px; }
+.si-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 12px; }
+.si-actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.si-people { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 6px; }
+.si-people button, .si-timeline button { width: 100%; text-align: left; font: inherit; padding: 9px 11px; border: 1px solid #bdd4e6; border-radius: 10px; background: #fff; color: var(--navy); cursor: pointer; }
+.si-people button[aria-pressed="true"], .si-timeline button[aria-pressed="true"] { background: #d6eafa; border-color: #7fb4dc; box-shadow: inset 4px 0 0 var(--blue); }
+.si-chosen { margin: 6px 0 0; }
+.si-will { font-size: 13px; }
+.si-ask { background: #fff4df; border-left: 4px solid var(--amber); padding: 8px 10px; border-radius: 0 8px 8px 0; margin: 10px 0 0; font-weight: 700; }
+.si-warn { background: #fff4df; border-left: 4px solid var(--amber); padding: 8px 10px; border-radius: 0 8px 8px 0; }
+.si-note { font-size: 12px; }
+.si-scope { margin: 0 0 8px; }
+.si-notice { border-left: 4px solid var(--blue); background: #eef4f8; padding: 9px 11px; border-radius: 0 8px 8px 0; margin-top: 8px; }
+.si-notice.si-warn { border-left-color: var(--amber); background: #fff4df; }
+.si-notice.si-bad { border-left-color: var(--red); background: #fde9eb; }
+.si-result { margin-top: 12px; display: grid; gap: 12px; }
+.si-cols { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(280px, 1.4fr) minmax(240px, 1fr); gap: 12px; align-items: start; }
+.si-cols h2 { font-size: 17px; margin: 0 0 10px; }
+.si-cols h3 { font-size: 15px; margin: 0 0 8px; }
+.si-cols h4 { font-size: 14px; margin: 14px 0 6px; }
+.si-timeline { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.si-timeline button { display: grid; gap: 4px; }
+.si-time { font-weight: 700; font-variant-numeric: tabular-nums; }
+.si-app { overflow-wrap: anywhere; }
+.si-badge { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; border: 1px solid transparent; }
+.si-failure { background: #fde4e4; color: #8f1f1f; border-color: #f2b8b8; }
+.si-interrupted { background: #fff1d6; color: #7a4d00; border-color: #f0cf8c; }
+.si-success { background: #e3f4ea; color: #1b6b43; border-color: #a9d9bf; }
+.si-complete { background: #e3f4ea; color: #1b6b43; border-color: #a9d9bf; }
+.si-partial { background: #fff1d6; color: #7a4d00; border-color: #f0cf8c; }
+.si-unavailable { background: #fde4e4; color: #8f1f1f; border-color: #f2b8b8; }
+.si-neutral { background: #eef2f6; color: #3f4f63; border-color: #cbd6e1; }
+.si-dl { margin: 0; display: grid; gap: 6px; }
+.si-dl div { display: grid; grid-template-columns: 130px 1fr; gap: 8px; }
+.si-dl dt { color: var(--muted); font-size: 13px; }
+.si-dl dd { margin: 0; overflow-wrap: anywhere; }
+.si-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.si-table th, .si-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+.si-limits { padding-left: 18px; margin: 0 0 10px; font-size: 13px; }
+.si-limits li { margin-bottom: 6px; }
+.si-diag { background: var(--bg); border-left: 4px solid var(--muted); padding: 9px 11px; border-radius: 0 8px 8px 0; }
+@media (max-width: 900px) {
+  /* Stacked. Once a sign-in is picked, "What we know" comes first. */
+  .si-cols { grid-template-columns: 1fr; }
+  .si-result.has-selected .si-col-what { order: -1; }
+  .si-dl div { grid-template-columns: 1fr; gap: 0; }
+}

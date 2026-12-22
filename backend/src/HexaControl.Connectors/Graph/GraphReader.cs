@@ -8,9 +8,19 @@ using Microsoft.Extensions.Logging;
 namespace HexaControl.Connectors.Graph;
 
 /// <summary>Thrown for any Graph failure. Message never contains tokens or tenant payloads.</summary>
-public sealed class GraphReadException(string message, HttpStatusCode? status = null) : Exception(message)
+public sealed class GraphReadException(string message, HttpStatusCode? status = null, string? code = null, TimeSpan? retryAfter = null) : Exception(message)
 {
     public HttpStatusCode? Status { get; } = status;
+    /// <summary>Graph's short error code (for example Authorization_RequestDenied), only when it matches a strict pattern. Never the message or payload.</summary>
+    public string? Code { get; } = code;
+    /// <summary>Retry-After from a 429, when Graph sent one.</summary>
+    public TimeSpan? RetryAfter { get; } = retryAfter;
+}
+
+/// <summary>Per-call retry limits. Sign-in reads use small limits so a throttled call turns into a partial result instead of a long wait.</summary>
+public sealed record GraphCallOptions(int ThrottleRetries = 4, int MaxWaitSeconds = 30)
+{
+    public static readonly GraphCallOptions Default = new();
 }
 
 /// <summary>Microsoft Graph reader (https://graph.microsoft.com).</summary>
@@ -32,12 +42,12 @@ public abstract class RestReader(HttpClient http, TokenCredential? credential, s
     /// <summary>Optional. When set, slow calls and retries are logged (path only, never query strings, tokens or payloads).</summary>
     public ILogger? Log { get; set; }
 
-    public Task<JsonElement> GetAsync(string path, CancellationToken ct) => SendAsync(HttpMethod.Get, path, null, ct);
+    public Task<JsonElement> GetAsync(string path, CancellationToken ct, GraphCallOptions? options = null) => SendAsync(HttpMethod.Get, path, null, ct, options ?? GraphCallOptions.Default);
 
     /// <summary>For read-only query endpoints that need POST (Advanced Hunting, Resource Graph). ReadOnlyGuardHandler allows only those paths.</summary>
-    public Task<JsonElement> QueryAsync(string path, string jsonBody, CancellationToken ct) => SendAsync(HttpMethod.Post, path, jsonBody, ct);
+    public Task<JsonElement> QueryAsync(string path, string jsonBody, CancellationToken ct) => SendAsync(HttpMethod.Post, path, jsonBody, ct, GraphCallOptions.Default);
 
-    private async Task<JsonElement> SendAsync(HttpMethod method, string path, string? body, CancellationToken ct)
+    private async Task<JsonElement> SendAsync(HttpMethod method, string path, string? body, CancellationToken ct, GraphCallOptions options)
     {
         if (credential is null)
             throw new GraphReadException("Graph credentials are not configured (set Graph:ClientSecret via user-secrets, or a certificate).");
@@ -53,11 +63,11 @@ public abstract class RestReader(HttpClient http, TokenCredential? credential, s
             req.Headers.TryAddWithoutValidation("ConsistencyLevel", "eventual");
             using var res = await http.SendAsync(req, ct);
 
-            if (res.StatusCode == HttpStatusCode.TooManyRequests && attempt < 4)
+            if (res.StatusCode == HttpStatusCode.TooManyRequests && attempt < options.ThrottleRetries)
             {
                 var wait = res.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(2 << attempt);
                 Log?.LogWarning("Throttled (429) on {Path}; waiting {Wait}s (attempt {Attempt}).", PathOnly(path), (int)wait.TotalSeconds, attempt + 1);
-                await Task.Delay(wait > TimeSpan.FromSeconds(30) ? TimeSpan.FromSeconds(30) : wait, ct);
+                await Task.Delay(wait > TimeSpan.FromSeconds(options.MaxWaitSeconds) ? TimeSpan.FromSeconds(options.MaxWaitSeconds) : wait, ct);
                 continue;
             }
             if ((int)res.StatusCode is 500 or 502 or 503 or 504 && attempt < 3)
@@ -68,7 +78,8 @@ public abstract class RestReader(HttpClient http, TokenCredential? credential, s
                 continue;
             }
             if (!res.IsSuccessStatusCode)
-                throw new GraphReadException($"HTTP {(int)res.StatusCode} on {PathOnly(path)}{Hint(res.StatusCode)}", res.StatusCode);
+                throw new GraphReadException($"HTTP {(int)res.StatusCode} on {PathOnly(path)}{Hint(res.StatusCode)}", res.StatusCode,
+                    await SafeErrorCodeAsync(res, ct), res.Headers.RetryAfter?.Delta);
 
             await using var s = await res.Content.ReadAsStreamAsync(ct);
             using var doc = await JsonDocument.ParseAsync(s, cancellationToken: ct);
@@ -88,6 +99,23 @@ public abstract class RestReader(HttpClient http, TokenCredential? credential, s
                 foreach (var item in value.EnumerateArray()) yield return item;
             next = root.TryGetProperty("@odata.nextLink", out var n) ? n.GetString() : null;
         }
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex CodePattern = new("^[A-Za-z0-9_.]{1,80}$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>Reads only error.code from a failed response, and only if it looks like a code. The message and the rest of the body are discarded.</summary>
+    private static async Task<string?> SafeErrorCodeAsync(HttpResponseMessage res, CancellationToken ct)
+    {
+        try
+        {
+            await using var s = await res.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(s, cancellationToken: ct);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.Object
+                && e.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String && c.GetString() is { } code && CodePattern.IsMatch(code))
+                return code;
+        }
+        catch { /* not JSON, or unreadable: no code */ }
+        return null;
     }
 
     private static string PathOnly(string p) => p.Split('?')[0];

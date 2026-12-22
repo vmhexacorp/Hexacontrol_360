@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
@@ -27,12 +27,16 @@ public sealed class DevAuthHandler(
         var oid = who is { Length: > 0 and <= 32 } && who.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')
             ? "dev-user-" + who.ToLowerInvariant()
             : "00000000-0000-0000-0000-000000000001";
-        var identity = new ClaimsIdentity(
-        [
-            new Claim("oid", oid),
-            new Claim("name", $"Dev {role}"),
-            new Claim(ClaimTypes.Role, role),
-        ], SchemeName, "name", ClaimTypes.Role);
+        var claims = new List<Claim>
+        {
+            new("oid", oid),
+            new("name", $"Dev {role}"),
+            new(ClaimTypes.Role, role),
+        };
+        // Optional X-Dev-Tenant adds a tenant claim, so a token from another tenant can be tested. Development only.
+        var tid = Request.Headers["X-Dev-Tenant"].FirstOrDefault();
+        if (tid is { Length: > 0 and <= 64 } && tid.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')) claims.Add(new Claim("tid", tid));
+        var identity = new ClaimsIdentity(claims, SchemeName, "name", ClaimTypes.Role);
         return Task.FromResult(AuthenticateResult.Success(
             new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName)));
     }

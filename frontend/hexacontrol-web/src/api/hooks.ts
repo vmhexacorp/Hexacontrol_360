@@ -3,7 +3,7 @@ import { api } from './client'
 import type {
   AdvisorRequest, AdvisorResult, ApprovalPackage, ChatRequest, ChatResponse, AuditEvent, Conflict, ConnectorHealth, Decision,
   AdvisorSuggestion, DecisionResult, Finding, ImpactPreview, Plan, PolicyDraft, Posture, ReadinessReport,
-  EntityType, LookupResponse, ScenarioCatalogue, Tenant, Workload, AuditVerification, ChangeDecisionResult, ChangeRequest, ChangeRequestView, SubmitChange,
+  EntityType, LookupResponse, SignInStatus, SignInLookup, SignInSearchRequest, SignInCase, SignInEventView, ScenarioCatalogue, Tenant, Workload, AuditVerification, ChangeDecisionResult, ChangeRequest, ChangeRequestView, SubmitChange,
 } from './types'
 
 export const useTenant = () => useQuery({ queryKey: ['tenant'], queryFn: () => api.get<Tenant>('/tenant') })
@@ -88,3 +88,19 @@ export function useSimulateConnection() {
     onSuccess: d => qc.setQueryData(['connectors'], d),
   })
 }
+
+// ENG-002 sign-in investigation. Identifiers go in POST bodies; only the opaque case and event ids are in a URL.
+export const useSignInStatus = () =>
+  useQuery({ queryKey: ['signin-status'], queryFn: () => api.get<SignInStatus>('/investigations/signin/status'), retry: false, staleTime: 60_000 })
+export const useSignInLookup = () =>
+  useMutation({ mutationFn: (query: string) => api.post<SignInLookup>('/investigations/signin/users/lookup', { query }) })
+export const useSignInSearch = () =>
+  useMutation({ mutationFn: (r: SignInSearchRequest) => api.post<SignInCase>('/investigations/signin/search', r) })
+export const useSignInEvent = (caseId: string | undefined, eventId: string | undefined) =>
+  useQuery({
+    queryKey: ['signin-event', caseId, eventId],
+    queryFn: () => api.get<SignInEventView>(`/investigations/signin/events/${encodeURIComponent(eventId!)}?caseId=${encodeURIComponent(caseId!)}`),
+    enabled: !!caseId && !!eventId,
+    retry: false,
+    staleTime: Infinity,
+  })

@@ -25,6 +25,9 @@ public static class GraphServiceCollectionExtensions
         services.AddSingleton<IDirectoryLookup>(sp => new GraphDirectoryLookup(sp.GetRequiredService<GraphReader>()));
         services.AddSingleton<ILicenceReader>(sp => new GraphLicenceReader(sp.GetRequiredService<GraphReader>()));
         services.AddSingleton<IDeviceReader>(sp => new GraphDeviceReader(sp.GetRequiredService<GraphReader>()));
+        // ENG-002 sign-in investigation source. One shared limiter for the whole app (the reporting API is throttled per app and tenant).
+        services.AddSingleton<ReportingLimiter>();
+        services.AddSingleton<ISignInEvidenceSource>(sp => new GraphSignInSource(sp.GetRequiredService<GraphReader>(), sp.GetRequiredService<ReportingLimiter>()));
         return services;
     }
 

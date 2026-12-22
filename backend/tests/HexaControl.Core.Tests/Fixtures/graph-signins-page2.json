@@ -1,0 +1,13 @@
+{
+  "value": [
+    {
+      "id": "11111111-aaaa-4aaa-8aaa-000000000003",
+      "createdDateTime": "2026-12-21T05:04:00Z",
+      "appDisplayName": "Microsoft Teams",
+      "conditionalAccessStatus": "success",
+      "status": { "errorCode": 0 },
+      "appliedConditionalAccessPolicies": []
+    },
+    { "createdDateTime": "2026-12-21T05:05:00Z", "appDisplayName": "Record with no id", "status": { "errorCode": 0 } }
+  ]
+}

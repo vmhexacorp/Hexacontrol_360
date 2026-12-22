@@ -2,6 +2,7 @@
 // It mirrors the backend contract and holds the spec's seed values so components never hard-code them.
 // Replace with the real API: nothing else in the UI imports this file except client.ts.
 import { ApiError } from './errors'
+import { resetSignInMock, signInRoute } from './mockSignIn'
 import type {
   AdvisorRequest, AdvisorResult, ApprovalPackage, ChatRequest, ChatResponse, AuditEvent, Conflict, ConnectorHealth, Decision,
   AdvisorAnswer, AnswerBlock, DirectoryEntity, LookupResponse, RowsResponse, AdvisorSuggestion, DecisionResult, Finding, ImpactPreview, Plan, PlanItem, PolicyDraft, Posture, ReadinessReport,
@@ -717,6 +718,7 @@ function connectors(): ConnectorHealth[] {
 }
 
 export function resetMock() {
+  resetSignInMock()
   validated = false; planGenerated = false; connected = false; audit.length = 0; changes.length = 0
 }
 
@@ -727,6 +729,8 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
 
 function route(method: string, path: string, body: unknown): unknown {
   const key = `${method} ${path}`
+  const si = signInRoute(method, path, body)
+  if (si !== undefined) return si
   const cm = /^POST \/changes\/([\w-]+)\/(decision|withdraw)$/.exec(key)
   if (cm) return cm[2] === 'decision' ? decideChange(cm[1], body as { decision: string; comment?: string }) : withdrawChange(cm[1])
   const rw = /^GET \/advisor\/answers\/([0-9a-f]{24})\/rows\?offset=(\d+)$/.exec(key)

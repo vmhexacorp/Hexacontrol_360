@@ -346,3 +346,25 @@ Acceptance test 2 ("Which licences are assigned to Finance?") passes against fak
 
 - Deployment zip rebuilt: `HexaControl-backend-release.zip` (Release publish with all Advisor work incl. PA-11, forward-slash paths, no `appsettings.Development.json`, 69 files).
 - Intermittent API test failure (a POST returning 500) diagnosed and fixed: `Audit:Path` is read when services are registered, before the test host's in-memory config applies, so parallel test hosts shared one `data/audit.jsonl` and raced on the file. Test host now sets it with `UseSetting` per host. 25 of 25 consecutive runs pass (was about 1 in 3 failing). Production code unchanged. Note for deployments: if two app instances ever share one audit file path they will race the same way, so give each its own path or immutable storage.
+
+## 2026-12-22 — ENG-002 Phase 1: sign-in investigation (access control, audit, lookup, search, timeline, event evidence)
+
+Spec: `docs/HexaControl360_ENG002_Signin_Spec.md`. Gap report: `docs/ENG002_GAP_REPORT.md`. Feature flag `Investigations:SignIn:Enabled` is **false by default**. Fake Graph only: nothing has been read from a tenant (decision D6 still needs written approval before any probe).
+
+### Built, in this order
+1. **Audit base**: `AuditEvent` gained optional `SubjectObjectId, TenantId, CaseId, Window, Action, ResultCount`. They join the SHA-256 chain only when present, so old events keep their hash (tested). `InvestigationAudit` writes `lookup / search / view / denied` (`analyze` and `export` are reserved for Phase 2). No UPN, IP, search text, payload or token.
+2. **Access control**: `InvestigationAccess` (flag, then role `Consultant`/`ProductAdmin`, then tenant `tid` claim; role and tenant refusals are audited as `denied`), `SubjectScope` (`AllowedGroupIds`, empty means nobody unless `AllUsers=true`; unknown and out-of-scope people get the same 403; membership via GET `users/{id}/transitiveMemberOf`, fail closed), `CaseStore` (memory only, 60 min, owner-bound, a foreign case is the same 404 as a missing one).
+3. **Lookup, search, event view**: `SignInCaseService`; routes in `Api/SignInEndpoints.cs` under `/api/investigations/signin` (`GET /status`, `POST /users/lookup`, `POST /search`, `GET /events/{id}?caseId=`, `GET /audit` for ProductAdmin). Identifiers in POST bodies. Per-user rate limit policy `investigation`.
+4. **Graph source** (`Connectors/Graph/GraphSignInSource.cs`): GET only, `ReadOnlyGuardHandler` unchanged. Validated GUIDs and dates only in OData; app and correlation filters run in code. Paging, cap 200, `ReportingLimiter` (5 per 10 s, shared), 429 retried with `Retry-After` twice then returned as a partial result with the reason. `GraphReadException` now carries Graph's short error `code` and `RetryAfter` (never the message or payload) so permission and licence failures are different states. States never merged: ok, no-events, no-permission, no-licence, outside-retention, throttled, connector-off, error.
+5. **Fixtures**: `Infrastructure/FakeSignInSource.cs` (invented people at example.com, also used in Mock mode) and Graph-shaped JSON in `tests/HexaControl.Core.Tests/Fixtures/`.
+6. **Frontend**: `/investigate/signin` (`pages/InvestigateSignIn.tsx`, `components/signin/*`), mock in `api/mockSignIn.ts`, link in the Advisor task rail (only when the server says enabled and role allowed), Approval page label for the new audit events. Stacked under 900 px with "What we know" first once a sign-in is picked.
+7. `DevAuthHandler`: optional `X-Dev-Tenant` header adds a `tid` claim (development only). `/api/audit` hides these events from everyone but ProductAdmin.
+
+### Not in Phase 1 (by plan)
+Question bar and chat entry, playbooks and diagnosis (the screen says "Diagnosis: not available in this release"), export, current CA policy configuration ("as it is now"), audit rotation and 90-day trimming, `analyze` and `export` audit actions, Intune device correlation, change draft. The old chat sign-in path (`InvestigationService`, `Advisor:UserLevelEvidence`) is untouched and still has its own tests.
+
+### Assumptions to confirm in the probe
+`requestId` is the sign-in `id`; the licence error code contains `NonPremium`; `appliedConditionalAccessPolicies` is omitted (not empty) when the policy permission is missing; whether `Directory.Read.All` is needed for `signIns`; Teams app display names for `AppAliases`; the membership GET works with the app's permissions; user lookup matches display name as well as sign-in name (a superset of the spec).
+
+### Tests
+Core 332 pass (+55, 1 skipped), API 57 pass (+11, 6 consecutive runs), frontend 49 pass (+10), `tsc -b` clean, build OK. The API tests must be built to a separate folder while the dev API process holds its DLLs (`dotnet test ... --artifacts-path <scratch>`).

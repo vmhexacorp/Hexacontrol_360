@@ -73,7 +73,9 @@ public sealed record ApprovalPackage(string PackageId, string Name, string Scope
 public sealed record ApprovalSeed(ApprovalPackage Package, IReadOnlyDictionary<string, string> Outcomes);
 public sealed record AuditEvent(
     string Id, DateTimeOffset Utc, string UserObjectId, string UserDisplayName, string PackageId, string Decision, string Comment, string Outcome,
-    string? PrevHash = null, string? Hash = null);
+    string? PrevHash = null, string? Hash = null,
+    // ENG-002 sign-in investigations. All optional: older events have none of them and their hashes are unchanged.
+    string? SubjectObjectId = null, string? TenantId = null, string? CaseId = null, string? Window = null, string? Action = null, int? ResultCount = null);
 public sealed record AuditVerification(bool Ok, int Checked, int? BrokenAtIndex, string Note);
 public sealed record DecisionRequest(string? PackageId, string? Decision, string? Comment);
 public sealed record DecisionResult(string Outcome, bool ProductionChange, AuditEvent AuditEvent);
