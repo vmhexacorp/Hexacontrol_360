@@ -1,0 +1,482 @@
+{
+  "schemaVersion": 1,
+  "data": {
+    "catalogueVersion": "0.1.0-mvp",
+    "scopes": [
+      {
+        "id": "finance",
+        "label": "Finance users · 126",
+        "users": 126,
+        "devicesReady": 113,
+        "devicesNeedingRemediation": 13
+      },
+      {
+        "id": "pilot",
+        "label": "Pilot group · 25",
+        "users": 25,
+        "devicesReady": null,
+        "devicesNeedingRemediation": null
+      },
+      {
+        "id": "all",
+        "label": "All employees · 2,450",
+        "users": 2450,
+        "devicesReady": null,
+        "devicesNeedingRemediation": null
+      }
+    ],
+    "modes": [
+      {
+        "id": "audit-warn-block",
+        "label": "Audit → Warn → Block"
+      },
+      {
+        "id": "audit-only",
+        "label": "Audit only"
+      },
+      {
+        "id": "block-override",
+        "label": "Block with override"
+      }
+    ],
+    "rollout": {
+      "audit-warn-block": [
+        {
+          "stage": "Audit",
+          "detail": "Report-only; collect matches without user impact."
+        },
+        {
+          "stage": "Validate false positives",
+          "detail": "Review matches with the policy owner."
+        },
+        {
+          "stage": "Warn",
+          "detail": "User notification while tuning false positives."
+        },
+        {
+          "stage": "Approved blocking",
+          "detail": "Only after administrator approval."
+        }
+      ],
+      "audit-only": [
+        {
+          "stage": "Audit",
+          "detail": "Report-only; collect matches without user impact."
+        },
+        {
+          "stage": "Validate false positives",
+          "detail": "Review matches with the policy owner."
+        }
+      ],
+      "block-override": [
+        {
+          "stage": "Audit",
+          "detail": "Report-only; collect matches without user impact."
+        },
+        {
+          "stage": "Validate false positives",
+          "detail": "Review matches with the policy owner."
+        },
+        {
+          "stage": "Block with override",
+          "detail": "Only after administrator approval."
+        }
+      ]
+    },
+    "controls": [
+      {
+        "controlId": "PUR-DLP-01",
+        "workload": "Purview",
+        "name": "Endpoint DLP for Finance (Confidential label, Financial information types)",
+        "source": "PRD PA-01",
+        "severity": "High"
+      },
+      {
+        "controlId": "ENT-CA-01",
+        "workload": "Entra + Intune",
+        "name": "Target Finance group and require managed-device context",
+        "source": "PRD PA-01",
+        "severity": "High"
+      },
+      {
+        "controlId": "DEF-CA-01",
+        "workload": "Defender for Cloud Apps",
+        "name": "Approved/unsanctioned AI app catalogue and risky-destination controls",
+        "source": "PRD PA-01",
+        "severity": "High"
+      },
+      {
+        "controlId": "ENT-AUTH-01",
+        "workload": "Entra",
+        "name": "Phishing-resistant authentication strength for directory roles, PIM-eligible assignments",
+        "source": "Draft, pending Microsoft SME",
+        "severity": "Critical"
+      },
+      {
+        "controlId": "INT-CMP-01",
+        "workload": "Intune",
+        "name": "Compliant-device requirement for admin portals",
+        "source": "Draft, pending Microsoft SME",
+        "severity": "High"
+      },
+      {
+        "controlId": "DEF-ID-01",
+        "workload": "Defender",
+        "name": "Identity and sign-in alerts on privileged activation",
+        "source": "Draft, pending Microsoft SME",
+        "severity": "High"
+      },
+      {
+        "controlId": "ENT-XT-01",
+        "workload": "Entra",
+        "name": "Partner allow-list, cross-tenant access settings, guest access review",
+        "source": "Draft, pending Microsoft SME",
+        "severity": "High"
+      },
+      {
+        "controlId": "PUR-LBL-01",
+        "workload": "Purview",
+        "name": "Confidential label restricting external sharing; DLP for external sharing",
+        "source": "Draft, pending Microsoft SME",
+        "severity": "High"
+      },
+      {
+        "controlId": "ENT-CA-02",
+        "workload": "SharePoint / Conditional Access",
+        "name": "Session controls for unmanaged devices",
+        "source": "Draft, pending Microsoft SME",
+        "severity": "High"
+      },
+      {
+        "controlId": "ENT-LEG-01",
+        "workload": "Entra",
+        "name": "Block legacy authentication with Conditional Access",
+        "source": "Draft, pending Microsoft SME",
+        "severity": "Critical"
+      },
+      {
+        "controlId": "ENT-MFA-01",
+        "workload": "Entra",
+        "name": "Require MFA for all users",
+        "source": "Draft, pending Microsoft SME",
+        "severity": "Critical"
+      },
+      {
+        "controlId": "DEF-SIGNIN-01",
+        "workload": "Defender",
+        "name": "Alerts for legacy-protocol sign-ins and password spray",
+        "source": "Draft, pending Microsoft SME",
+        "severity": "Medium"
+      },
+      {
+        "controlId": "INT-CMP-02",
+        "workload": "Intune",
+        "name": "Device compliance policy baseline",
+        "source": "Draft, pending Microsoft SME",
+        "severity": "High"
+      },
+      {
+        "controlId": "ENT-CA-03",
+        "workload": "Entra",
+        "name": "Require compliant device for Microsoft 365 apps",
+        "source": "Draft, pending Microsoft SME",
+        "severity": "High"
+      },
+      {
+        "controlId": "DEF-DEV-01",
+        "workload": "Defender",
+        "name": "Defender for Endpoint risk score in device compliance",
+        "source": "Draft, pending Microsoft SME",
+        "severity": "Medium"
+      },
+      {
+        "controlId": "PUR-LBL-02",
+        "workload": "Purview",
+        "name": "Sensitivity label taxonomy with auto-labelling",
+        "source": "Draft, pending Microsoft SME",
+        "severity": "High"
+      },
+      {
+        "controlId": "PUR-DLP-02",
+        "workload": "Purview",
+        "name": "Label-based DLP for sensitive content",
+        "source": "Draft, pending Microsoft SME",
+        "severity": "High"
+      }
+    ],
+    "scenarios": [
+      {
+        "scenarioId": "PA-01",
+        "chip": "Protect data from AI",
+        "prompt": "Protect Finance documents from public AI websites while allowing approved enterprise AI",
+        "objective": "Protect Finance documents from public AI websites while allowing approved enterprise AI",
+        "keywords": [
+          "public ai",
+          "ai website",
+          "finance documents",
+          "protect data from ai"
+        ],
+        "readinessScore": 82,
+        "recommendations": [
+          {
+            "controlId": "PUR-DLP-01",
+            "action": "Use Confidential + Financial information types. Extend Endpoint DLP from audit to a controlled Finance pilot.",
+            "prerequisites": [
+              "Validate Endpoint DLP device onboarding"
+            ]
+          },
+          {
+            "controlId": "ENT-CA-01",
+            "action": "Scope Finance users and require managed-device context. 113 sample devices ready; remediate 13 first.",
+            "prerequisites": [
+              "Check Conditional Access exclusions and report-only"
+            ]
+          },
+          {
+            "controlId": "DEF-CA-01",
+            "action": "Maintain approved/unsanctioned AI app catalogue and monitor risky cloud destinations.",
+            "prerequisites": [
+              "Remediate remaining Defender endpoint onboarding"
+            ]
+          }
+        ],
+        "conflicts": [
+          "Endpoint DLP audit-only vs requested warn/block"
+        ],
+        "validationTests": [
+          "Upload test",
+          "Policy match",
+          "User notification",
+          "Evidence capture"
+        ],
+        "draft": {
+          "name": "Finance – Public AI Data Protection",
+          "scope": "Finance pilot group + managed Windows devices"
+        }
+      },
+      {
+        "scenarioId": "PA-02",
+        "chip": "Secure admins",
+        "prompt": "Secure privileged administrators using phishing-resistant authentication",
+        "objective": "Secure privileged administrators using phishing-resistant authentication",
+        "status": "draft-pending-SME",
+        "keywords": [
+          "privileged",
+          "phishing",
+          "administrator",
+          "secure admins"
+        ],
+        "readinessScore": null,
+        "recommendations": [
+          {
+            "controlId": "ENT-AUTH-01",
+            "action": "Authentication-strength Conditional Access requiring phishing-resistant MFA for directory roles. Register FIDO2 / Windows Hello / certificate methods for the 4 privileged accounts with gaps. Convert the 11 permanent role assignments to PIM-eligible. Exclude monitored break-glass accounts.",
+            "prerequisites": [
+              "Entra ID P2 for PIM"
+            ]
+          },
+          {
+            "controlId": "INT-CMP-01",
+            "action": "Require a compliant device for admin portals.",
+            "prerequisites": []
+          },
+          {
+            "controlId": "DEF-ID-01",
+            "action": "Identity and sign-in alerts on privileged activation.",
+            "prerequisites": []
+          }
+        ],
+        "conflicts": [
+          "11 permanent privileged-role assignments vs PIM-required activation"
+        ],
+        "validationTests": [
+          "Pending SME validation"
+        ],
+        "draft": {
+          "name": "Privileged administrators – phishing-resistant authentication",
+          "scope": null
+        }
+      },
+      {
+        "scenarioId": "PA-03",
+        "chip": "Reduce sharing",
+        "prompt": "Reduce external sharing without blocking approved partners",
+        "objective": "Reduce external sharing without blocking approved partners",
+        "status": "draft-pending-SME",
+        "keywords": [
+          "external sharing",
+          "partner",
+          "reduce sharing"
+        ],
+        "readinessScore": null,
+        "recommendations": [
+          {
+            "controlId": "ENT-XT-01",
+            "action": "Partner domain allow-list and cross-tenant access settings for approved partners. Access review for the 31 inactive guests.",
+            "prerequisites": []
+          },
+          {
+            "controlId": "PUR-LBL-01",
+            "action": "Confidential label restricting external sharing. DLP for sensitive content shared externally (86 flagged events as baseline).",
+            "prerequisites": []
+          },
+          {
+            "controlId": "ENT-CA-02",
+            "action": "Session controls for unmanaged devices.",
+            "prerequisites": []
+          }
+        ],
+        "conflicts": [
+          "Browser access allowed while download is unrestricted on unmanaged SharePoint"
+        ],
+        "validationTests": [
+          "Pending SME validation"
+        ],
+        "draft": {
+          "name": "External sharing with approved partners",
+          "scope": null
+        }
+      },
+      {
+        "scenarioId": "PA-04",
+        "chip": "Block legacy auth",
+        "prompt": "Block legacy authentication and require MFA for all users",
+        "objective": "Block legacy authentication and require MFA for all users",
+        "status": "draft-pending-SME",
+        "keywords": [
+          "legacy auth",
+          "basic authentication",
+          "require mfa"
+        ],
+        "readinessScore": null,
+        "recommendations": [
+          {
+            "controlId": "ENT-LEG-01",
+            "action": "Conditional Access policy blocking legacy authentication client types, started in report-only. Review sign-in logs for legacy protocol use first, and exclude only documented service accounts that have an owner and an expiry date.",
+            "prerequisites": [
+              "Review sign-in logs for legacy authentication usage",
+              "Entra ID P1 for Conditional Access"
+            ]
+          },
+          {
+            "controlId": "ENT-MFA-01",
+            "action": "Require MFA for all users through Conditional Access, with monitored break-glass exclusions.",
+            "prerequisites": [
+              "Confirm MFA registration coverage before enforcement"
+            ]
+          },
+          {
+            "controlId": "DEF-SIGNIN-01",
+            "action": "Alert on sign-ins that use legacy protocols and on password-spray patterns while the policy is in report-only.",
+            "prerequisites": []
+          }
+        ],
+        "conflicts": [
+          "Service accounts and older mail clients that still depend on legacy authentication"
+        ],
+        "validationTests": [
+          "Pending SME validation"
+        ],
+        "draft": {
+          "name": "Block legacy authentication, require MFA",
+          "scope": null
+        }
+      },
+      {
+        "scenarioId": "PA-05",
+        "chip": "Compliant devices",
+        "prompt": "Require compliant devices for access to Microsoft 365",
+        "objective": "Require compliant devices for access to Microsoft 365",
+        "status": "draft-pending-SME",
+        "keywords": [
+          "compliant device",
+          "device compliance",
+          "managed devices only"
+        ],
+        "readinessScore": null,
+        "recommendations": [
+          {
+            "controlId": "INT-CMP-02",
+            "action": "Define device compliance policies (supported OS version, disk encryption, firewall, Defender for Endpoint risk level) and assign them to the in-scope device groups.",
+            "prerequisites": [
+              "Intune enrolment of in-scope devices",
+              "Agree compliance grace period and user notifications"
+            ]
+          },
+          {
+            "controlId": "ENT-CA-03",
+            "action": "Conditional Access grant control requiring a compliant device for Microsoft 365 apps. Start in report-only and keep a documented browser-only path for unmanaged devices.",
+            "prerequisites": [
+              "Entra ID P1 for Conditional Access",
+              "Check Conditional Access exclusions and report-only"
+            ]
+          },
+          {
+            "controlId": "DEF-DEV-01",
+            "action": "Connect Defender for Endpoint so the machine risk score feeds the Intune compliance state.",
+            "prerequisites": [
+              "Defender for Endpoint onboarded on in-scope devices"
+            ]
+          }
+        ],
+        "conflicts": [
+          "Unmanaged and personal devices lose access unless a browser-only path is kept"
+        ],
+        "validationTests": [
+          "Pending SME validation"
+        ],
+        "draft": {
+          "name": "Compliant device required for Microsoft 365",
+          "scope": null
+        }
+      },
+      {
+        "scenarioId": "PA-06",
+        "chip": "Label sensitive data",
+        "prompt": "Automatically label and protect sensitive documents",
+        "objective": "Automatically label and protect sensitive documents",
+        "status": "draft-pending-SME",
+        "keywords": [
+          "auto-label",
+          "sensitivity label",
+          "label sensitive"
+        ],
+        "readinessScore": null,
+        "recommendations": [
+          {
+            "controlId": "PUR-LBL-02",
+            "action": "Publish an approved label taxonomy and enable auto-labelling for content that matches sensitive information types, starting in simulation mode.",
+            "prerequisites": [
+              "Purview Information Protection licence for auto-labelling",
+              "Label taxonomy approved by the data owner"
+            ]
+          },
+          {
+            "controlId": "PUR-DLP-02",
+            "action": "DLP policies that use the sensitivity labels to warn on, or restrict, sharing and copying to unsanctioned destinations. Start in audit.",
+            "prerequisites": [
+              "Purview DLP licence"
+            ]
+          },
+          {
+            "controlId": "ENT-CA-02",
+            "action": "Label-based session controls (browser-only, no download) for labelled content opened from unmanaged devices.",
+            "prerequisites": [
+              "Entra ID P1 for Conditional Access session controls"
+            ]
+          }
+        ],
+        "conflicts": [
+          "Auto-applied encryption can block clients that cannot open protected files"
+        ],
+        "validationTests": [
+          "Pending SME validation"
+        ],
+        "draft": {
+          "name": "Auto-labelling and label-based protection",
+          "scope": null
+        }
+      }
+    ]
+  }
+}

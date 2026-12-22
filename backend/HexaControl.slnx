@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HexaControl.Api/HexaControl.Api.csproj" />
+    <Project Path="src/HexaControl.Connectors/HexaControl.Connectors.csproj" />
+    <Project Path="src/HexaControl.Core/HexaControl.Core.csproj" />
+    <Project Path="src/HexaControl.Infrastructure/HexaControl.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HexaControl.Api.Tests/HexaControl.Api.Tests.csproj" />
+    <Project Path="tests/HexaControl.Core.Tests/HexaControl.Core.Tests.csproj" />
+  </Folder>
+</Solution>

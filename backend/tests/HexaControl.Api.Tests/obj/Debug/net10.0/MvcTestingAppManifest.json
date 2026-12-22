@@ -1,0 +1,6 @@
+{
+  "HexaControl.Api, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null": "D:\\Hexacontrol-360\\MVP\\Hexacontrol-360\\backend\\src\\HexaControl.Api",
+  "HexaControl.Connectors, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null": "D:\\Hexacontrol-360\\MVP\\Hexacontrol-360\\backend\\src\\HexaControl.Connectors",
+  "HexaControl.Core, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null": "D:\\Hexacontrol-360\\MVP\\Hexacontrol-360\\backend\\src\\HexaControl.Core",
+  "HexaControl.Infrastructure, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null": "D:\\Hexacontrol-360\\MVP\\Hexacontrol-360\\backend\\src\\HexaControl.Infrastructure"
+}

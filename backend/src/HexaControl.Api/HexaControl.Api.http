@@ -1,0 +1,6 @@
+@HexaControl.Api_HostAddress = http://localhost:5023
+
+GET {{HexaControl.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

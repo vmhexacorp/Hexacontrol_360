@@ -1,0 +1,5 @@
+﻿@media print{
+  nav,button,dialog{display:none!important}
+  *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  section{break-after:page}
+}

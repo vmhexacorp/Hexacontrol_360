@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "data": {
+    "counters": { "readyPercent": 82, "prerequisiteGaps": 3, "conflicts": 1 },
+    "rows": [
+      { "capability": "Endpoint DLP", "observedState": "Purview policies present", "action": "Validate device onboarding", "validatedState": "Ready" },
+      { "capability": "Conditional Access", "observedState": "6 policies active", "action": "Check exclusions and report-only", "validatedState": "Ready" },
+      { "capability": "Defender endpoint signal", "observedState": "92% onboarded", "action": "Remediate remaining devices", "validatedState": "Partial" },
+      { "capability": "Cloud app governance", "observedState": "App discovery available", "action": "Review unsanctioned AI catalogue", "validatedState": "Ready" }
+    ]
+  }
+}

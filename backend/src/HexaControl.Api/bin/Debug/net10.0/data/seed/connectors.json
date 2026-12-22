@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "data": [
+    { "connector": "Microsoft Graph / Entra", "notes": "Mock in MVP. Live read via Graph is Phase 2." },
+    { "connector": "Intune", "notes": "Mock in MVP." },
+    { "connector": "Defender", "notes": "Mock in MVP." },
+    { "connector": "Purview", "notes": "Limited API coverage; manual export or mock in MVP." },
+    { "connector": "Azure Resource Graph", "notes": "Mock in MVP." }
+  ]
+}

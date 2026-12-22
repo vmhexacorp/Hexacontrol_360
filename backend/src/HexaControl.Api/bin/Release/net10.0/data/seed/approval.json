@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "data": {
+    "package": {
+      "packageId": "PKG-FIN-AI-01",
+      "name": "Finance – Public AI Data Protection",
+      "scope": "25-user pilot",
+      "mode": "report-only",
+      "duration": "7 days",
+      "evidence": ["27 sample DLP events", "13 devices require remediation", "1 conflict detected"],
+      "rollback": "Return policy to audit-only and revoke pilot assignment."
+    },
+    "outcomes": {
+      "approve": "Pilot approved in demo. No production change performed.",
+      "request-change": "Change request recorded: reduce pilot scope and extend report-only period."
+    }
+  }
+}

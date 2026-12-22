@@ -1,0 +1,238 @@
+# HexaControl 360: handoff summary (as of 2026-12-05)
+
+Read this first in a new session. Specs live in the `hexacontrol-mvp-spec` skill (`~/.claude/skills/hexacontrol-mvp-spec/SKILL.md`); this file records what has been built and what is pending.
+
+## Stack and layout
+- Backend `backend/` (.NET 10): `HexaControl.Core` (engine, models, chat orchestrator), `.Infrastructure` (seed loader, audit, Azure OpenAI client, DI), `.Connectors` (read-only Graph), `.Api` (minimal API). Tests in `backend/tests` (Core 63, Api 31).
+- Frontend `frontend/hexacontrol-web` (React + TS + Vite + TanStack Query + MSAL). 8 routed pages. Tests: vitest (9).
+- Catalogue and seed data: `backend/data/seed/*.json` (JSON in source control; no database, by decision).
+- Run: API profile `live` (Development env, Entra auth, Live connectors) on http://localhost:5023. Frontend `.env.local` has `VITE_API_BASE=http://localhost:5023`, `VITE_USE_MOCK=false`. `npm run dev:mock` uses the in-browser mock.
+- A running API locks the DLLs: build/test from a copy (`robocopy` without bin/obj) or stop the API first.
+
+## Done
+1. **Existing MVP** (pre-dating this work): 8 pages, deterministic `AdvisorEngine`, read-only Graph connectors for Entra/Intune/Defender with live scope sizes, simulated approvals with audit, seed-driven posture/readiness/plan. See `backend/docs/LIVE_GAP_ANALYSIS_AND_PLAN.md` for live-data status (Entra mostly working; Intune all blocked; Defender mostly blocked at that time; re-verify).
+2. **Spec updated** (user-level skill copy only, not the plugin copy under `plugins/synced`): guardrail rewritten ("engine deterministic, LLM only converses"), "Advisor LLM configuration" section, "Catalogue storage" decision (JSON now; DB only for admin UI / per-tenant overrides / rollback / hundreds of controls), LLM-originated controls out of scope.
+3. **LLM layer (backend)**:
+   - `Core/AdvisorChat.cs`: `AdvisorChatService`, `AdvisorLlmOptions`, `IAdvisorLlm`, `ChatRequest/ChatResponse`. Model only returns `{intent: recommend|clarify|out_of_scope, scenarioId, summary, clarifyingQuestion}`; engine rebuilds every structured field. Unknown id, timeout, error or bad intent falls back to the deterministic result (`source: "fallback"`). `Mode=Llm` surfaces errors (503). Per-user daily token cap (429), input length limit, history trimmed to N user/assistant turns, no prompt/completion logging.
+   - `Infrastructure/AzureOpenAiAdvisorLlm.cs`: REST client for Azure OpenAI chat-completions (gpt-5: `max_completion_tokens`, `reasoning_effort`, strict `json_schema` with scenario-id enum + "none", no tools, user text wrapped in `<user_request>`). Endpoint is normalised to scheme+host (a trailing `/openai/v1` is accepted). Auth: API key header or `DefaultAzureCredential`.
+   - `POST /api/advisor/chat` (Viewer role). `AddAdvisorLlm` validates config at startup (https endpoint, deployment, key when not using managed identity).
+   - Config section `AdvisorLlm` in `appsettings.json` (default `Mode: Deterministic`, ships dark); `appsettings.Development.json` sets `LlmWithFallback`. Resource: `https://hexacontrol-advisor.openai.azure.com/`, deployment `gpt-5`. API key and `UseManagedIdentity=false` are in **user-secrets** (Development only). A test asserts no ApiKey in appsettings.
+   - Verified live against gpt-5: scenario mapping, write-request refusal, clarifying question, prompt-injection refusal.
+4. **Catalogue expanded** (all `draft-pending-SME`, no invented numbers): PA-04 Block legacy auth, PA-05 Compliant devices, PA-06 Label sensitive data; 8 new controls (ENT-LEG-01, ENT-MFA-01, DEF-SIGNIN-01, INT-CMP-02, ENT-CA-03, DEF-DEV-01, PUR-LBL-02, PUR-DLP-02). Tests relaxed from "3 scenarios" to catalogue count.
+5. **Frontend chat**: `pages/Advisor.tsx` is a conversation (`useAdvisorChat`), form clears after send (`clearOnSubmit`), "AI-generated summary" badge, "Deterministic fallback" badge, clarify question, out-of-scope list, `AdvisorOutput` card per answer, error messages for 400/429/503. Fixed duplicate React key (PA-06 has two Purview recs; `Recommendation.controlId` added to the type). `mock.ts` has `/advisor/chat` mirroring Deterministic mode (still only PA-01..03).
+
+6. **Narrative (second LLM call)**, added after the first UI review showed the cards were static catalogue text:
+   - `Core/AdvisorChat.cs`: `NarrationPrompt`, `NarrationContext.Render` (the exact grounding text), `NarrativeGuard` (controlId filter, length caps, rejects the whole narrative if any digit or spelled-out number is not in the grounding text/user words/history), `AdvisorChatService.TryNarrateAsync` (non-fatal, adds `Narrative` to `ChatResponse`). Aggregate posture facts for the touched workloads are included as grounding.
+   - `AzureOpenAiAdvisorLlm.NarrateAsync` (strict schema, controlId enum from the engine result). Config: `MaxNarrationTokens` 3000, `NarrateRecommendations` true, `SelectionReasoningEffort` minimal (selection call), `ReasoningEffort` low (narration), `TimeoutSeconds` 45.
+   - Frontend: `AdvisorOutput` takes `narrative`; shows AI explanation per control (catalogue text under a `<details>`), "Key risks" and "Suggested next steps" with an "AI-written · checked against catalogue" pill; `Advisor.tsx` leads with `narrative.summary`.
+   - Verified against gpt-5: answers differ by scope/wording and use tenant facts; 0 guard rejections in 4 runs. Tests: Core 74, frontend 10.
+   - **Known issue: latency.** Recommend path takes about 15-18 s (narration is ~12-15 s; selection a few s). Clarify once took 12 s. Out-of-scope ~2 s.
+
+## Pending / next
+**Needs the user**
+- Rotate the Azure OpenAI key (it was pasted into chat) and re-run `dotnet user-secrets set "AdvisorLlm:ApiKey" ...` in `backend/src/HexaControl.Api`. Also the Graph client secret was printed once in tool output; consider rotating.
+- Microsoft SME review of PA-02..PA-06 content before calling it validated; Product Owner values for placeholders (Pilot/All device splits, readiness scores for draft scenarios, whether overall score 72 becomes a weighted calculation).
+- Hosted environment: use Managed Identity with role "Cognitive Services OpenAI User" instead of a key; put secrets in Key Vault.
+
+**Engineering backlog (suggested order)**
+1. Verify the chat in the browser end to end (restart API with `live` profile; type free text, not a chip) and fix any UI polish (layout of thread, scroll, mobile 320px, axe on the chat view).
+2. Decide whether chips should bypass the LLM (currently they go through it: one model call per click).
+3. **Latency (top priority)**: make it progressive. Return the engine result + selection immediately (about 3 s) and fetch the narrative from a second endpoint (e.g. `POST /advisor/narrate`) so the card fills in; or stream (SSE). Also try shorter narration output / `minimal` effort and compare quality.
+4. Audit LLM calls: spec says log user oid, prompt hash, deployment, token counts, validator outcome, fallback yes/no. Currently only a warning log on failure (hashed user id, exception type) and no success audit. Daily token cap is in-memory (resets on restart, not shared across instances).
+5. Per-control action text in the catalogue so the model could compose across scenarios later; then add read-only tools (`search_controls`, `get_posture_summary`) and keep the validator. Not needed until the catalogue outgrows the prompt. Consider an `ICatalogueStore` abstraction (spec mentions it; not yet created) and a DB only per the rule above.
+6. Feed live posture aggregates (counts only, no PII) into the prompt so summaries cite the tenant's real gaps; keep numbers out of the model-written text unless supplied by the engine.
+7. Eval set (~30 prompts: in scope, ambiguous, off-topic, injection) run against the real deployment, asserting intent/scenario/refusal rather than wording. Add rate limiting per user on `/advisor/chat`.
+8. Frontend: mock catalogue/keywords for PA-04..06; show catalogue version / source list in the chat card; update README/seed-data guide/known limitations for the LLM mode; spec mentions a print report, deployment guide and known-limitations doc as deliverables.
+9. Existing live-data plan items (Intune live, Defender live, findings/conflicts/readiness from live data): see `backend/docs/LIVE_GAP_ANALYSIS_AND_PLAN.md` phases 0-5 and section 5 decisions.
+10. Housekeeping: `catalogue.json` PA-01/PA-02 draft names contain garbled dash characters (mojibake, pre-existing); `catalogue.json` was re-serialised with 2-space indent when scenarios were added.
+
+## Microsoft Graph and Azure live data: status (read from code and docs, 2026-12-05)
+
+Detail lives in `backend/docs/LIVE_GAP_ANALYSIS_AND_PLAN.md` (endpoint probe results dated 2026-12-04, gaps F1-F10, phases 0-5, Product Owner decisions) and `backend/docs/GRAPH_PERMISSIONS.md` (permissions and how to run Live mode). The probe results predate the Defender hunting and Azure code, so **re-check current permission state on the Connectors page (or re-probe) before relying on the tables below.**
+
+### How live mode works
+- Run profile `live` (`Connectors__Mode=Live`, `Mvp__AllowLiveConnectors=true`, Auth Entra). Startup refuses Live without `Mvp:AllowLiveConnectors` (NFR-02: needs written Product Owner + Security approval for the real tenant).
+- Code: `HexaControl.Connectors/Graph/` (`GraphPostureSource.cs` main collector, `GraphReader.cs` incl. `ArmReader`, `GraphOptions.cs`, `GraphServiceCollectionExtensions.cs`); `ReadOnlyGuardHandler` allows only GET plus POST to `/v1.0/security/runHuntingQuery` and `/providers/Microsoft.ResourceGraph/resources`; a test scans the Connectors project for write calls. `Core/Live.cs` holds `ILivePostureSource`/`LiveSnapshot`; `DemoService` overlays live data on the seed (workloads with no live data keep sample facts and say so).
+- Credential: client secret from user-secrets (`Graph:ClientSecret`, local Development only) or `Graph:CertificatePath`. `Graph:ClientId` is the same app registration as the API (`AzureAd:ClientId`): confirm that is intended. Results are aggregated to counts only (no UPNs/names), cached `Graph:CacheSeconds` (300). Each workload is isolated: a 403 marks that connector `Error` with the HTTP status and the rest still load.
+
+### Covered by the Graph code today
+| Area | What is collected | Derived output |
+|---|---|---|
+| Entra | `reports/authenticationMethods/userRegistrationDetails` (MFA %, privileged without MFA), CA policies (count enabled/total), `roleManagement/directory/roleAssignments` (count only), `subscribedSkus` (licences), guest `signInActivity` (inactive > 90 days), org name | Entra score = MFA %, facts, priority "Privileged identity protection" |
+| Intune | `deviceManagement/managedDevices` (compliant/non-compliant, encrypted %, stale > 30 days) | Intune score = compliant %, facts, priority "Device compliance" |
+| Defender | `security/incidents` (open, high), `secureScores`, Advanced Hunting KQL for onboarding coverage and ASR events | Defender score = Secure Score %, facts, priority "Defender incidents" |
+| Azure (ARM + Resource Graph) | subscriptions, Defender for Cloud pricing tiers, assessments healthy/unhealthy, public IP count, resource count | Azure score = healthy assessments % (code exists, **not configured, see below**) |
+| Scopes | `users/$count` (all enabled members) and group member counts for `Graph:ScopeGroups` | Advisor scope sizes (device splits stay null: no user-to-device mapping) |
+| Derived | `BuildConflicts` (privileged no MFA, role assignments, non-compliant devices vs CA, Intune vs Defender coverage, stale devices, inactive guests), `BuildReadiness` (CA, privileged MFA, Defender signal, Intune compliance, licence rows for Entra P2 / Intune / MDE), `BuildPlan` (backlog + Do Now/30/60/90 buckets, bucket rules are unapproved placeholders) | Live Posture, Conflicts, Readiness, Plan pages |
+
+Permissions the code expects (application, read-only, admin consent): `AuditLog.Read.All`, `Policy.Read.All`, `RoleManagement.Read.Directory`, `User.Read.All`, `DeviceManagementManagedDevices.Read.All`, `SecurityIncident.Read.All`, `SecurityEvents.Read.All`, `ThreatHunting.Read.All`, optional `Organization.Read.All`; Group read for scope groups.
+
+### Azure API: NOT configured yet
+- Code is written, but the collector app has no Azure RBAC. Until it does, the Azure connector reports `Error` ("No Azure subscriptions visible: grant the app Reader and Security Reader on a subscription") and the Azure card shows sample data.
+- To do (Azure portal, not Graph consent): Subscription -> Access control (IAM) -> add role assignment **Reader** and **Security Reader** to the collector app registration (service principal) on each subscription to read; confirm Defender for Cloud is enabled there. Then re-run `live` and check the Connectors page.
+- Not collected even then: backup baseline and Key Vault secret expiry (Key Vault needs the data plane), exposure validation beyond public IP counts. Hosted deployments should use a managed identity instead of a secret.
+
+### Graph work still pending
+1. **Re-probe permissions** (the 2026-12-04 probe: Intune all 403/400, Defender secure score/hunting 403, PIM/Identity Protection/access reviews 403). Grant the missing permissions listed in the gap doc section 3, admin-consent, **remove `Application.ReadWrite.All`**, rotate the collector secret (it was shared in chat), then re-test every endpoint.
+2. **Configure scope groups** `Graph:ScopeGroups:finance` / `:pilot` (not set; UI shows "sample: set Graph:ScopeGroups:finance" labels). Needs group names from the Product Owner. Device readiness split (113 ready / 13 need work) needs a user-to-device mapping: still missing.
+3. **Phase 1 Entra depth** (unused but callable data): CA analyser (legacy-auth block, MFA for admins, report-only, exclusions, named locations), authentication-methods policy (FIDO2 / phishing-resistant readiness), privileged-role classification from `roleDefinitions` (today "role assignments" counts every role and is misleading), PIM permanent vs eligible split (needs `RoleManagement.Read.Directory` + Entra ID P2), tenant summary (userCount, deviceCount, lastCollectedAt).
+4. **Phase 2 Intune depth**: compliance/config policy inventory, endpoint security profiles (ASR, BitLocker, firewall), Endpoint DLP prerequisites per scope.
+5. **Phase 3 Defender depth**: Secure Score control gaps, ASR baseline coverage, alerts_v2 by severity; email protection (MDO) has no Graph API (keep sample or manual import, labelled).
+6. **Phase 4 core product gaps**: Finding model with recommended state, affected scope, business impact, next action (F1); only `currentState` is filled today. Live conflict, readiness and plan rules exist but are basic; Purview-dependent rows (Endpoint DLP, cloud app governance) have no live source and are omitted from live readiness. Workload scoring method (F7) is not approved (indicative single metrics, overall = average).
+7. **Phase 5 UX/hardening**: per-workload "live / sample" badge, last-collected time (F9), "Live tenant, read-only" banner replacing the synthetic one (F8), per-connector timeout/retry, longer cache for heavy endpoints (`signIns`), logs with counts only (test that logs contain no UPNs), golden tests with recorded fake Graph responses, Key Vault plus certificate/managed identity for hosting.
+8. **Purview and Defender for Cloud Apps**: no live connector (API coverage limited); remain sample data. Decide with the Product Owner whether to keep them labelled sample or hide the cards.
+9. **Link to the LLM advisor**: the narration call already receives aggregate posture facts for the touched workloads; once Intune/Defender/Azure go live those facts become real tenant numbers automatically. Facts containing "Sample data" text pass through to the model, so keep that wording accurate.
+
+Product Owner decisions still open (from the gap doc): score method, scope group names, privileged-role list, ship Live with labelled sample Purview/Azure/MDO or hide, written approval for Live on the real tenant.
+
+## Guardrails to keep (from the spec)
+No tenant writes or "Deploy" buttons; synthetic/live banner on every page; admin review required on every output; the LLM never originates controls, prerequisites, conflicts, readiness, rollout or tests; no secrets, prompts or completions in logs or browser storage; seed/catalogue content marked `draft-pending-SME` until validated.
+
+---
+
+## Update 2026-12-09: Executive page, workload drill-down, navigation
+
+Added after the summary above. Nothing above was changed. Progress on earlier pending items is noted at the end of this section.
+
+### Executive page (`frontend/hexacontrol-web/src/pages/Executive.tsx`)
+- Removed: "Run CEO demo" button, "Priority improvements" panel, "Why customers need this" panel.
+- Added **Posture at a glance** (SVG gauge for overall score, open-improvement total, strongest and weakest workload), **Focus ranking** (workloads lowest to highest score) and a four-step **How it works** strip (Observe, Analyze, Prioritize, Approve). All computed from `GET /api/posture`, no new endpoint.
+- Styles: `.insights`, `.gauge-*`, `.rank-row`, `.journey*` in `src/styles/app.css`.
+- The Priority improvements table still exists on `/report` and in `backend/src/HexaControl.Api/ExecutiveReport.cs`. Left on purpose.
+- Executive test: score `72` now appears in both the hero and the gauge, so the test uses `findAllByText`.
+
+### Navigation
+- Removed the **Exact Architecture** page (route `/architecture`, `Architecture.tsx`, `ArchitectureDiagram.tsx`, nav entry). The spec lists it as HC-08, so update the spec/README if they still mention it.
+
+### Workload drill-down (click a workload card)
+Goal: show the detail behind each consolidated fact, from the live APIs.
+
+**API contract** (backward compatible): `GET /api/posture/{workload}` still returns `Finding[]`. `Finding` gained optional fields `status`, `source`, `detail`, `collectedAt`; the existing `recommendedState`, `affectedScope`, `businessImpact`, `nextAction` are now populated for live data.
+- `status`: `Healthy | Attention | Critical | Unavailable | Info | Sample`.
+- `detail`: `{ metrics[], breakdowns[], tables[] }` (types in `Models.cs` and `src/api/types.ts`).
+
+**Backend**
+- `HexaControl.Core/Models.cs`: `Finding`, `FindingDetail`, `DetailMetric`, `DetailBreakdown`, `BreakdownItem`, `DetailTable`.
+- `HexaControl.Core/Live.cs`: `LiveWorkload.Findings` (same order as `Facts`). Facts are derived from the findings so card text and drawer cannot drift.
+- `HexaControl.Core/DemoService.cs` `FindingsAsync`: returns live findings stamped with the snapshot `CollectedAt`; otherwise facts marked `Sample`.
+- `HexaControl.Connectors/Graph/GraphPostureSource.cs` is now `partial`. Collectors for Entra, Intune, Defender and Azure moved to `GraphPostureSource.Workloads.cs`, with helpers `Fd`, `Unavail`, `Bd`, `Top`, `Nice`, `HuntRows`, `ArgRows`.
+- Extra reads (all GET, plus the two already-allowed read-only POST query paths): more `userRegistrationDetails` fields, Conditional Access `displayName/conditions/grantControls`, `roleManagement/directory/roleDefinitions`, `security/secureScoreControlProfiles`, more Advanced Hunting and Resource Graph queries. No new write calls; `ReadOnlyGuardHandler` unchanged.
+- Failure isolation: each secondary call is wrapped separately. A denied call yields an `Unavailable` finding naming the missing permission; the rest of the workload still loads.
+
+**Privacy rule (important):** detail is aggregate only: counts, age buckets, policy names, role names, control names, rule names. No UPNs, user names or device names (NFR-06). Per-user/per-device lists were deliberately not built. If wanted, treat as a design decision: Consultant role only, never logged, never sent to the AI advisor.
+
+**Frontend**
+- `src/components/WorkloadDrawer.tsx` rewritten: score header, Live/Sample banner with collected time, status filter chips, Expand/Collapse all, expandable finding cards (metrics, guidance grid, bar breakdowns, tables, source footer). Section headings are `h3` under the dialog `h2` (axe heading-order).
+- `src/api/mock.ts`: `mockDetail` gives entra-1 and defender-1 full detail so mock mode can demo the layout; everything else is `Sample`.
+- Styles: `.dw-*` classes and a wider drawer (`dialog.drawer`) in `app.css`.
+
+### Data refresh interval
+- Backend caches live data for `Graph:CacheSeconds` (300, in `backend/src/HexaControl.Api/appsettings.json`). The first request after expiry re-reads Graph/ARM; nothing runs in the background.
+- Frontend does not poll (`refetchOnWindowFocus: false`, default `staleTime`); it refetches on page load or when the drawer opens.
+- Readiness **Validate** and Plan **Generate** bypass the cache (`RefreshAsync`).
+
+### Verification (2026-12-09)
+- `dotnet test backend/tests/HexaControl.Core.Tests`: 74 passed.
+- Frontend: `tsc --noEmit`, `vitest run` (10 passed), `vite build` OK.
+- Not verified: the drawer against the real tenant, and the Api integration tests (the running API locked its build output).
+
+### Progress on earlier pending items
+- "Graph work still pending" item 6 (Finding model with recommended state, affected scope, business impact, next action): done for live Entra, Intune, Defender and Azure findings; Purview and seed data remain `Sample` with `currentState` only.
+- Item 7 (per-workload live/sample badge, last-collected time): done in the drill-down drawer (banner plus `collectedAt`). The page-level banner is a separate item.
+- Items 3 to 5 (Entra/Intune/Defender depth): partly covered as read-only detail (CA policy table, role names, Secure Score actions, ASR table). The CA analyser rules, PIM split and policy inventories are still open.
+
+### Open items from this update
+- Restart the backend API to pick up the new findings code; rebuild the frontend (`dist` is stale).
+- Decide whether to add a "Refresh now" button or timed auto-refresh.
+- Decide whether to remove Priority improvements from `/report` and `ExecutiveReport.cs`.
+- Decide on entity-level (per user/device) detail; see the privacy rule above.
+
+### Executive briefing document (2026-12-09)
+- `docs/HexaControl360_Executive_Briefing.docx` (12 pages, Letter): CEO-level summary, capabilities, how the app connects to Microsoft, Graph/Azure API table, three flow diagrams (architecture, click-to-insight, Policy Advisor), security and governance, status, demo script, decisions needed, glossary.
+- It states current facts: Entra/Intune/Defender live read-only; Azure connector built but needs Reader + Security Reader; Purview sample. Update the document if those change (for example once Azure access is granted).
+- Source for regeneration is in the Claude scratchpad only (`doc/build.js`, `doc/diagrams.js`), not in the repo. Ask to regenerate it, or edit the .docx directly.
+
+---
+
+## Update 2026-12-14: Purview live connector (read-only)
+
+**Code**: `backend/src/HexaControl.Connectors/Graph/GraphPostureSource.Purview.cs` (new), wired in `GraphPostureSource.CollectAsync` as connector `Purview` (matches the seed connector name). Findings `purview-1..8` feed the existing workload drawer; no frontend change.
+
+| # | Finding | Endpoint | Permission |
+|---|---|---|---|
+| 1 | Sensitivity labels (count, active, sub-labels, label names) | beta `security/dataSecurityAndGovernance/sensitivityLabels`, fallback beta `security/informationProtection/sensitivityLabels` | InformationProtectionPolicy.Read.All / SensitivityLabels.Read.All |
+| 2 | Retention labels | `security/labels/retentionLabels` | RecordsManagement.Read.All |
+| 3 | External sharing events, 7 days | beta audit query, record type `sharePointSharingOperation` | AuditLogsQuery-SharePoint.Read.All |
+| 4 | Endpoint DLP events, 7 days | beta audit query, record type `dlpEndpoint` | AuditLogsQuery-Endpoint.Read.All |
+| 5 | Purview DLP alerts (+ linked incident count) | `security/alerts_v2` serviceSource `dataLossPrevention` | SecurityAlert.Read.All |
+| 6 | eDiscovery cases (counts by status; case names NOT read) | `security/cases/ediscoveryCases` | eDiscovery.Read.All |
+| 7 | Defender for Cloud Apps alerts | `security/alerts_v2` serviceSource `microsoftDefenderForCloudApps` | SecurityAlert.Read.All |
+| 8 | Cloud app discovery | NOT collected (Info finding) | Discovery.Read.All / Investigation.Read |
+
+**Decisions and caveats**
+- **Audit queries are asynchronous.** `POST /beta/security/auditLog/queries` creates a server-side query object, so it is a reviewed exception to "GET only": allow-listed by exact path in `ReadOnlyGuardHandler`, reuses `QueryAsync` (the single-`HttpMethod.Post` test still holds). First load waits about 8 s, then shows "audit query running" and fills in on a later refresh. Results are kept in memory for `Graph:AuditCacheMinutes` (360). Records are counted by operation only; UPNs, IPs, files and sites are never read. Counting stops at 10,000 records.
+- **Defender for Cloud Apps**: Discovery.Read.All and Investigation.Read belong to the MCAS API (resource 05a65629-4c1b-48c1-a78b-804c4abdd4af), which needs the tenant portal URL and POST list calls on a second host. Not built. Alerts come through Graph instead. Needs a Product Owner decision / portal URL (`Graph:CloudAppsPortalUrl`, not yet a real option).
+- **Score**: Purview `Score` is null on purpose (no approved scoring method), so the seeded 54 is still shown on the card. Improvements = number of Attention/Critical findings. Facts and drawer are live.
+- Readiness gets a "Sensitivity labels" row; Plan gets DLP-alert and external-sharing items.
+- Whole connector reports `Error` only when every source fails (for example no credentials or no consent).
+- **Not verified against the real tenant.** Endpoint paths and enum values (`sharePointSharingOperation`, `dlpEndpoint`, serviceSource values, sensitivity-label path, app-only support for beta label endpoints) come from Microsoft docs and tests with a fake Graph. Restart the `live` profile, open the Purview drawer and the Connectors page, and read any `Unavailable` finding: it names the HTTP status and permission. Empty results can also mean no E5/Purview licence, Audit off, or no published labels.
+- Tests: Core 76 passed (2 new Purview tests, including one that checks no UPN reaches findings). Api tests and the frontend were not re-run.
+- Still open: Purview DLP policy configuration (needs the PowerShell collector, see `backend/docs/AZURE_PURVIEW_IMPLEMENTATION.md`), Insider Risk, Communication Compliance; refresh the executive briefing .docx (it says Purview is sample).
+
+
+## Update 2026-12-22: Policy Advisor phases 1-4, plain-language screens, live-load performance, release zip
+
+Product direction from the owner: they are not an Entra/Intune/Defender expert and want CEO-level, plain-language UX on every screen. Security instruction that applies to all work: **read-only tools only, no tenant writes, no PII or secrets sent to the AI, grounded numbers, tenant/tool text treated as untrusted, everything audited.** The project is not a git repo and nothing has been committed.
+
+### 1. Executive page and CEO readability (done)
+- Scores rewritten in plain language; Executive page redesigned; workload detail opens as an inline panel instead of a drawer; the demo/live banner reworded.
+- Policy draft and impact preview are now dynamic (driven by the selected scenario, scope and mode), not static text.
+
+### 2. Policy Advisor, chat-first (Phases 1-4, done)
+- **Engine**: deterministic `AdvisorEngine` over `data/seed/catalogue.json` (10 scenarios, 25 controls). `NarrativeGuard` checks that every number in model text is grounded in engine output. Three answer tiers.
+- **LLM**: Azure OpenAI `gpt-5` (resource `hexacontrol-advisor`, managed identity). Config section `AdvisorLlm` (default `Deterministic`; `LlmWithFallback` in Development). Agent loop uses **read-only, allow-listed tools** only (`AgentEnabled`, default false).
+- **Guidance library** (`data/seed/guidance.json`): only https `*.microsoft.com` links. Suggestions endpoint. Golden evaluation set of 52 cases (the live model eval is opt-in and skipped by default).
+- **Change-request approval workflow (Phase 4)**: server rebuilds the `ChangePackage` and signs it with a SHA-256 hash; separation of duties (`Approvals:AllowSelfApproval` is Development only, startup refuses it elsewhere); idempotent resubmit; pending cap of 5 per user (`MaxPendingPerUser`); hash-chained JSONL audit (`data/audit.jsonl`) with `GET /audit/verify`; requests stored in `data/changes.jsonl`. Endpoints `/changes*`. Files: `ChangeRequests.cs`, `JsonLinesChangeRequestStore.cs`, `JsonLinesAuditStore.cs`, `Endpoints.cs`, `Program.cs`.
+- Nothing applies a change to the tenant: approval records a human decision only.
+
+### 3. Frontend screens improved (all in `frontend/hexacontrol-web/src`)
+| Screen | What changed |
+|---|---|
+| Advisor (`pages/Advisor.tsx`, `components/AdvisorOutput.tsx`) | Dropdowns renamed "Which people does this cover?" / "Rollout style" with hints. Generate/Preview buttons removed: draft and impact auto-run. Sections "The policy, step by step" and "Who this would affect". "Send for approval" (admins only) with a note (max 500 chars, no personal data). Admins see an amber note when a scope is example data (`Graph:ScopeGroups:<id>` not set). |
+| Approval (`pages/Approval.tsx`) | "Approvals: a person signs off every change": 3-step explainer, status filters with counts, empty state linking to the advisor, plain card headings, decision notice, "Request change" needs a 5+ character reason, withdraw only for own requests, audit trail with Verify badge. Demo package labelled "Example approval (for demonstration only)". |
+| Readiness (`pages/Readiness.tsx`) | "Are we ready to turn protections on?": plain names and "why" lines, verdict "Start here", counters Ready / Missing requirements / Rule clashes, button "Run the check". |
+| Plan (`pages/Plan.tsx`) | "What to fix first, and in what order": risk/status tiles, grouped by Do now / 30 / 60 / 90 days, risk filter, "Start here". The "Plan the fix with the advisor" link pre-fills and **auto-runs** the advisor via a `FIX` regex map (privileged admins/MFA, legacy auth, non-compliant devices, guests). Unmapped items (incident triage, Conditional Access not enforced, Defender onboarding) have no link yet: needs an SME-written scenario. |
+| Onboarding (`pages/Onboarding.tsx`) | Retitled "Connections: where our data comes from" (one-time setup and health page, read-only). Card per source with "What we read / What it unlocks / What to do", setup progress inferred from connector health. "Try a sample connection" only when data is synthetic. |
+
+Other frontend changes: `api/types.ts` (change-request types, `Decision` extended, `ScopeOption` now has optional `devicesReady` / `devicesNeedingRemediation`, which fixed a `tsc -b` build error), `api/hooks.ts` (`useChanges`, `useSubmitChange`, `useChangeDecision`, `useWithdrawChange`, `useAuditVerify`), in-memory mock for the change flow in `api/mock.ts`, React Query `staleTime` 60 s in `app/providers.tsx`, styles appended to `styles/app.css`.
+
+### 4. Live-data slowness: diagnosis and fixes
+- **Symptom**: every page took 20-30 s to load. First cause of "sample data only" was operational: the API was started with the default `http` launch profile (mock data, dev auth). **Real data needs `--launch-profile live`.**
+- **Measured** (user's API log): `Collected Purview in 31808 ms. Live collection finished in 32011 ms.` Purview was ~99% of the wait; Entra/Intune/Defender/Azure were fast.
+- **Fixes** (backend, `HexaControl.Connectors/Graph`):
+  - `GraphPostureSource.GetSnapshotAsync` is stale-while-revalidate: serves the cached snapshot, starts one background refresh when expired (single-flight, 3 min timeout); only the very first call waits.
+  - The five connectors collect in parallel (`Task.WhenAll`, fixed result order). Shared maps are `ConcurrentDictionary`.
+  - `GraphPostureSource.Purview.cs`: all Purview calls run concurrently (audit branch, sensitivity labels, retention labels, DLP alerts, eDiscovery, MCAS alerts). The audit branch still waits ~8 s on a cold start when the audit queries are not ready; later loads reuse the 6-hour audit cache.
+  - `LiveWarmup.cs` (new `BackgroundService`, registered in `Program.cs`) fills the snapshot at startup.
+  - Timing logs: `Collected {Connector} in {Ms} ms`, `{Connector} failed after {Ms} ms`, `Live collection finished`, `Slow call: {Path}` (over 1500 ms, path only), plus 429/5xx retry logs (`RestReader.Log`).
+- **Not verified**: the parallel Purview change has not been timed against the real tenant (expected cold start roughly 12-15 s, then instant). Graph throttling behaviour under parallel load is untested. After restarting the live profile, check the `Collected ...` lines; if still slow, the next suspects are the audit branch (8 s wait plus paging up to 10,000 records) and the Azure source.
+
+### 5. Build, tests and release
+- Frontend: `npm run build` passes (`dist/`, main JS 709 kB / 201 kB gzip, over Vite's 500 kB warning; route-level code splitting would fix it). Tests: `npx vitest run --pool=vmThreads` (21 page tests last passing; **not re-run after the `ScopeOption` type change**). Type check for the build is `tsc -b` (plain `tsc --noEmit -p .` missed the `ScopeOption` error).
+- Backend: Core tests 119 passed, 1 skipped (live model eval). API tests could not be built while the user's API was running (it locks the DLLs; only `error CS` lines matter).
+- **Deployment zip**: `HexaControl-backend-release.zip` in the project root (Release publish, framework-dependent, no `.exe`/`web.config`, 69 files, `appsettings.Development.json` excluded). Zip entries must use forward slashes (`data/seed/...`): `Compress-Archive` writes backslashes, which break Linux App Service (seed data missing, API 500). Built with a small Python `zipfile` script. Earlier zips in the root: `hexa-api.zip`, `hexa-api-release-2026-12-16.zip`, `hexa-api.previous-2026-12-06.zip`. Deploy via Kudu ZipDeploy as in `AZURE_DEPLOYMENT_GUIDE.md` B3.
+- **Settings for a live deployment** (App Service settings): `Connectors__Mode=Live`, `Mvp__AllowLiveConnectors=true`, `Auth__Mode=Entra`, `Cors__Origins__0=<frontend URL>`; `AdvisorLlm__Mode=LlmWithFallback` (and `AdvisorLlm__AgentEnabled=true`) to turn the advisor on. Point `Audit__Path` and `Approvals__Path` at persistent storage (`/home/data/...`) or the audit trail and requests are lost on redeploy.
+- Package warning: `Microsoft.Bcl.Cryptography` 10.0.2 has a known high-severity advisory (NU1903). Update before production.
+
+### 6. How to run locally
+- Backend: from `backend/`, `dotnet run --project src/HexaControl.Api --launch-profile live` (real data, Entra auth). The default `http` profile is mock data with dev auth. API on port 5023; the Vite dev server proxies to it.
+- Frontend: `npm run dev` in `frontend/hexacontrol-web`; `VITE_USE_MOCK` enables the mock layer, `VITE_MOCK_ROLE` defaults to ProductAdmin. Roles: Viewer / Consultant / ProductAdmin.
+
+### 7. Open items
+1. Time the live load after the Purview parallelisation; read the new log lines.
+2. Add an `X-Dev-User` header in `DevAuthHandler` so two-person approval can be demonstrated in dev.
+3. API integration tests for `/changes*` and `/audit/verify` (`ApiTests.cs`).
+4. SME-written advisor scenarios for the unmapped plan items (see Plan above); catalogue and guidance remain `draft-pending-SME`.
+5. Hosted audit immutability (for example Blob immutability); audit currently is a local hash-chained file.
+6. Route-level code splitting in the frontend; update `Microsoft.Bcl.Cryptography`.
+7. Items from 2026-12-14 still open: Purview DLP policy configuration, Insider Risk, Communication Compliance, MCAS portal URL decision, refresh the executive briefing .docx.

@@ -1,0 +1,10 @@
+bin/
+obj/
+.vs/
+node_modules/
+dist/
+build/
+.env
+.env.*
+appsettings.Development.json
+*.user

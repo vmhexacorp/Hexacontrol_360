@@ -1,0 +1,8 @@
+﻿:root{
+  --navy:#10243a; --blue:#1267b3; --green:#16845b; --amber:#c97a00;
+  --purple:#7758c8; --red:#b93645; --muted:#5f7187; --line:#d9e4ef; --bg:#f4f8fc;
+  --entra:#2d82c7;
+  --radius-card:15px; --radius-ctl:9px;
+  --shadow-card:0 5px 18px #10243a0c;
+  font-family:"Segoe UI",Aptos,Arial,sans-serif;
+}
