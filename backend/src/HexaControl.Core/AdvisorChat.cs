@@ -218,7 +218,7 @@ public sealed class DailyTokenCapExceededException(string message) : Exception(m
 /// </summary>
 public sealed class AdvisorChatService(
     DemoService demo, AdvisorLlmOptions options, TimeProvider clock, ILogger<AdvisorChatService> log, IAdvisorLlm? llm = null,
-    AdvisorAgent? agent = null, AdvisorFeatureOptions? features = null, InvestigationService? investigation = null, LicenceService? licences = null, DeviceService? devices = null)
+    AdvisorAgent? agent = null, AdvisorFeatureOptions? features = null, InvestigationService? investigation = null, LicenceService? licences = null, DeviceService? devices = null, InvestigationOptions? signIn = null)
 {
     private readonly ConcurrentDictionary<string, (DateOnly Day, int Tokens)> _usage = new();
 
@@ -262,6 +262,15 @@ public sealed class AdvisorChatService(
         if (RequestTypes.NeedsUserLevel(type))
         {
             if (!canSeeUserLevel) throw new UserLevelForbiddenException();
+            // ENG-002: with the investigation screen switched on, a sign-in question is handed to it. Nothing is read here and the AI is never called.
+            if (type == RequestTypes.Investigation && signIn?.Enabled == true)
+            {
+                var link = new AdvisorAnswer(RequestTypes.Investigation, AnswerStatus.Answered,
+                    "Sign-in questions are answered on the investigation screen, where you choose the person and the time and see Microsoft's exact records. I have prepared it from your question.",
+                    Confidence.Unknown, [], [], ["Nothing has been read from your tenant yet."],
+                    [new NextAction("Open the sign-in investigation screen", "open-signin", "")], req.Context ?? new AnswerContext());
+                return new ChatResponse("deterministic", LlmIntents.Answer, link.Headline, null, null, null, null, version, Answer: link);
+            }
             if (type == RequestTypes.Investigation && features?.UserLevelEvidence == true && investigation is not null)
             {
                 var inv = await investigation.RunAsync(req, message, userId, ct);   // deterministic: the AI is never called

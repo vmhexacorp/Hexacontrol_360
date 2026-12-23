@@ -4,6 +4,7 @@ import { ApiError } from '../api/errors'
 import { useAdvisorChat, useAdvisorSuggestions, useScenarios, useTenant } from '../api/hooks'
 import type { AdvisorRequest, ChatResponse, DirectoryEntity, PickedEntity } from '../api/types'
 import { useCan, useRoles } from '../auth/roles'
+import { liveScopes } from '../content/exampleData'
 import { AdvisorShell } from '../components/advisor/AdvisorShell'
 import { AnswerCard } from '../components/advisor/AnswerCard'
 import { Composer, MAX_CHARS } from '../components/advisor/Composer'
@@ -44,7 +45,8 @@ export function Advisor() {
   const tenant = useTenant()
   const roles = useRoles()
   const chat = useAdvisorChat()
-  const cat = scenarios.data
+  // In a live tenant only groups whose size was really counted are offered; example groups are hidden.
+  const cat = scenarios.data ? { ...scenarios.data, scopes: liveScopes(scenarios.data.scopes, tenant.data?.syntheticData === false) } : undefined
 
   const [messages, setMessages] = useState<Msg[]>([])
   const [draft, setDraft] = useState('')
@@ -57,7 +59,7 @@ export function Advisor() {
   const endRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
-  const effScope = scope ?? cat?.scopes[0]?.id
+  const effScope = scope && cat?.scopes.some(x => x.id === scope) ? scope : cat?.scopes[0]?.id
   const can = useCan()
   const selLabel = cat?.scopes.find(s => s.id === effScope)?.label ?? ''
   const exampleGroup = /Graph:ScopeGroups:([\w-]+)/.exec(selLabel)?.[1]
@@ -107,7 +109,8 @@ export function Advisor() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effScope, effMode])
 
-  useEffect(() => { endRef.current?.scrollIntoView?.({ block: 'nearest' }) }, [messages.length, chat.isPending])
+  // Follow the conversation, but never on first open: the page must start at the top with everything visible.
+  useEffect(() => { if (messages.length > 0 || chat.isPending) endRef.current?.scrollIntoView?.({ block: 'nearest' }) }, [messages.length, chat.isPending])
 
   const reset = () => { setMessages([]); setDraft(''); setWarning(null); setPicked([]); inputRef.current?.focus() }
   const addEntity = (e: DirectoryEntity) =>
@@ -164,7 +167,7 @@ export function Advisor() {
         evidence={<EvidencePanel evidence={latestAnswer?.response.answer?.evidence ?? null} />}
       >
         <div className="panel ad-chat" aria-label="Conversation">
-          <div className="ad-thread" aria-live="polite">
+          <div className={`ad-thread${messages.length === 0 ? ' empty' : ''}`} aria-live="polite">
             {messages.length === 0 && (
               <div className="ad-empty">
                 {!!suggestions.data?.length && (

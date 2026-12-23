@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api, ApiError } from '../../api/client'
 import { DataTable } from './DataTable'
 import type { AdvisorAnswer, AdvisorRequest, ChatResponse, Confidence, RequestType } from '../../api/types'
@@ -58,6 +59,7 @@ export function AnswerCard({ response, request, onAsk, busy }: {
   const asking = a.status === 'needs_clarification'
   const tables = a.blocks.filter(b => b.table)
   const actions = a.nextActions.filter(n => n.kind === 'ask').slice(0, 3)
+  const signInAction = a.nextActions.find(n => n.kind === 'open-signin')
   const exportAction = a.nextActions.find(n => n.kind === 'export')
   const [downloading, setDownloading] = useState(false)
   const [downloadError, setDownloadError] = useState<string | null>(null)
@@ -149,8 +151,9 @@ export function AnswerCard({ response, request, onAsk, busy }: {
         </div>
       )}
 
-      {(actions.length > 0 || exportAction) && (
+      {(actions.length > 0 || exportAction || signInAction) && (
         <div className="ad-actions" role="group" aria-label="What to do next">
+          {signInAction && <Link className="btn primary" to="/investigate/signin" state={{ question: request.prompt ?? '' }}>{signInAction.label}</Link>}
           {exportAction && <button type="button" className="btn primary" disabled={downloading} onClick={() => void download()}>{downloading ? 'Preparing…' : exportAction.label}</button>}
           {actions.map(n => (
             <button key={n.label} type="button" className="btn" disabled={busy} onClick={() => onAsk(n.value)}>{n.label}</button>

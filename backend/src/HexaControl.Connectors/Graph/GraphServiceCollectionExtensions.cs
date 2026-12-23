@@ -28,6 +28,7 @@ public static class GraphServiceCollectionExtensions
         // ENG-002 sign-in investigation source. One shared limiter for the whole app (the reporting API is throttled per app and tenant).
         services.AddSingleton<ReportingLimiter>();
         services.AddSingleton<ISignInEvidenceSource>(sp => new GraphSignInSource(sp.GetRequiredService<GraphReader>(), sp.GetRequiredService<ReportingLimiter>()));
+        services.AddSingleton<IDeviceEvidenceSource>(sp => new GraphDeviceEvidenceSource(sp.GetRequiredService<GraphReader>()));
         return services;
     }
 

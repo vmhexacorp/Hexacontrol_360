@@ -82,7 +82,7 @@ public static class RequestClassifier
     private static readonly RegexOptions O = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled;
 
     private static readonly Regex Investigation = new(
-        @"\b(why\s+(could|can|can't|cannot|couldn't|was|is|did)\b.*\b(sign|log)\s?-?\s?(in|on)|(can't|cannot|couldn't|unable to|failed to|not able to)\s+(sign|log)\s?-?\s?(in|on)|sign[\s-]?in\s+(fail\w*|error\w*|problem\w*|issue\w*|blocked)|who\s+(changed|modified|deleted)|what\s+blocked)\b", O);
+        @"\b(why\s+(could|can|can't|cannot|couldn't|was|is|did)\b.*\b(sign|log)\s?-?\s?(in|on)|(can't|cannot|couldn't|unable to|failed to|not able to)\s+(sign|log)\s?-?\s?(in|on)|why\s+(was|were|is|did|can't|couldn't)\b.*\b(blocked|denied|locked\s+out)\b|sign[\s-]?in\s+(fail\w*|error\w*|problem\w*|issue\w*|blocked)|who\s+(changed|modified|deleted)|what\s+blocked)\b", O);
     private static readonly Regex Report = new(@"\b(report|export|csv|spreadsheet|excel)\b", O);
     private static readonly Regex Tenant = new(
         @"\b(which|what|how many|list|show|find)\b.*\b(licen[cs]es?|users?|devices?|members?|groups?|sign[\s-]?ins?|laptops?|machines?)\b.*\b(assigned|in|of|for|has|have|are|is|non-?compliant|compliant|stale|inactive)\b|\bassigned\s+licen[cs]es?\b|\bwho\s+(has|have|is|are|in|of|among)\b|\b(who|which|what|how many)\b.*\b(missing|without|lack(ing)?)\b.*\b(licen[cs]es?|E[135]|F[135])\b", O);

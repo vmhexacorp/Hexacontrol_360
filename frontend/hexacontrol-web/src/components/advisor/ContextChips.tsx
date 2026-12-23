@@ -1,7 +1,10 @@
 import type { PickedEntity, ScenarioCatalogue } from '../../api/types'
 
-// Hides developer configuration hints such as "(sample: set Graph:ScopeGroups:finance)".
-export const plainLabel = (l: string) => l.replace(/\s*\((sample|not configured)[^)]*\)/i, '').replace(/\s*·\s*not configured.*$/i, '')
+// The server marks a group that is not linked to a real Microsoft 365 group with developer text such as
+// "(sample: set Graph:ScopeGroups:finance)". Show that in plain words, so an example count is never mistaken for a real one.
+// A live count keeps its "(live)" marker from the server.
+export const plainLabel = (l: string) =>
+  l.replace(/\s*\((sample|not configured)[^)]*\)/i, ' (example numbers)').replace(/\s*·\s*not configured.*$/i, ' · not connected yet')
 
 /** What the next answer is about. Today: the people covered and the rollout style. Picked users and time ranges join here later. */
 export function ContextChips({ cat, scope, mode, onScope, onMode, picked, onRemove }: {

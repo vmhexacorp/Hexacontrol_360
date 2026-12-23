@@ -198,7 +198,7 @@ export interface TableData { columns: string[]; rows: string[][]; total: number;
 export interface RowsResponse { rows: string[][]; total: number; offset: number }
 export interface TimelineItem { at: string; title: string; detail?: string | null; status: 'ok' | 'warn' | 'bad' }
 export interface AnswerContext { userToken?: string | null; groupToken?: string | null; from?: string | null; to?: string | null; eventId?: string | null; app?: string | null; rule?: string | null; topic?: string | null; filter?: string | null; domain?: string | null; goal?: string | null; scopeId?: string | null; modeId?: string | null; scenario?: string | null }
-export interface NextAction { label: string; kind: 'ask' | 'export' | 'draft' | 'portal_link'; value: string }
+export interface NextAction { label: string; kind: 'ask' | 'export' | 'draft' | 'portal_link' | 'open-signin'; value: string }
 export interface AdvisorAnswer {
   requestType: RequestType
   status: AnswerStatus
@@ -356,6 +356,8 @@ export interface SignInStatus {
   maxEvents: number
   retentionDays: number
   apps: string[]
+  deviceCorrelation?: boolean
+  followUps?: { key: string; title: string }[]
 }
 export interface SignInUser { id: string; displayName: string; userPrincipalName: string; enabled: boolean }
 export interface SignInLookup { users: SignInUser[]; state: string; missingPermissions: string[]; notes: string[] }
@@ -420,3 +422,35 @@ export interface SignInEventView {
   caDetailsAvailable: boolean
   notes: string[]
 }
+
+// ---- ENG-002 Phase 2: diagnosis, reading a question, export ----
+export type Certainty = 'CONFIRMED' | 'LIKELY' | 'UNKNOWN'
+export interface SignInFinding { type: string; certainty: Certainty; rank: number; evidenceIds: string[]; summary: string }
+export interface SignInCheck { text: string; portalUrl?: string | null; validate: string }
+/** Text comes from Microsoft's records and the playbook: render as text; only portalUrl becomes a link, and only if https on microsoft.com. */
+export interface SignInDiagnosis {
+  caseId: string
+  multiEvent: boolean
+  certainty: Certainty
+  headline: string
+  findings: SignInFinding[]
+  recommendedChecks: SignInCheck[]
+  limitations: string[]
+  playbookStatus: string
+  analysedIds: string[]
+}
+export interface SignInReading { person?: string | null; date?: string | null; time?: string | null; app?: string | null; timeZone: string; missing: string[]; understood: string }
+export type SignInExportFormat = 'json' | 'csv' | 'print'
+
+// ---- ENG-002 Phase 3: device, follow-ups, change draft ----
+export interface DeviceEvidence {
+  signInId: string
+  state: 'ok' | 'not-found' | 'no-device' | 'ambiguous' | 'no-permission' | 'throttled' | 'connector-off' | 'error'
+  certainty: Certainty
+  summary: string
+  device: { compliance: string; operatingSystem?: string | null; osVersion?: string | null; lastSync?: string | null } | null
+  missingPermissions: string[]
+  notes: string[]
+}
+export interface FollowUpAnswer { key: string; title: string; answer: string; evidenceIds: string[]; limitations: string[] }
+export interface ChangeDraftResult { package: ChangePackage; submitted: boolean; requestId: string | null; productionChange: false }

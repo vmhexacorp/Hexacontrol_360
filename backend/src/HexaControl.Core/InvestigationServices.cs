@@ -12,7 +12,7 @@ namespace HexaControl.Core;
 public sealed class InvestigationAudit(IAuditStore store, InvestigationOptions opt, TimeProvider clock)
 {
     public const string Decision = "signin-investigation";
-    public static readonly string[] Actions = ["lookup", "search", "view", "analyze", "export", "denied"];
+    public static readonly string[] Actions = ["lookup", "search", "view", "analyze", "export", "denied", "device", "followup", "change-draft"];
 
     public void Record(string action, string callerOid, string? subjectOid, string? caseId, WindowUtc? window, int? count, string outcome)
     {
@@ -111,6 +111,17 @@ public sealed class CaseStore(InvestigationOptions opt, TimeProvider clock)
         }
     }
 
+    /// <summary>Replaces a case the owner already holds (the diagnosis is stored on it). The expiry is not extended.</summary>
+    public void Replace(string owner, SignInCase c)
+    {
+        lock (_gate)
+        {
+            Purge();
+            var i = _items.FindIndex(x => x.Owner == owner && x.Case.CaseId == c.CaseId);
+            if (i >= 0) _items[i] = (owner, c, _items[i].Expires);
+        }
+    }
+
     public void Reset() { lock (_gate) _items.Clear(); }
     private void Purge() { var now = clock.GetUtcNow(); _items.RemoveAll(i => i.Expires <= now); }
 }
@@ -181,7 +192,7 @@ public static class SignInWindow
 
 // ---- The service the endpoints call ----
 
-public sealed class SignInCaseService(ISignInEvidenceSource src, SubjectScope scope, CaseStore cases, InvestigationAudit audit, InvestigationOptions opt, TimeProvider clock)
+public sealed class SignInCaseService(ISignInEvidenceSource src, SubjectScope scope, CaseStore cases, InvestigationAudit audit, InvestigationOptions opt, TimeProvider clock, SignInPlaybooks? playbooks = null, IDeviceEvidenceSource? devices = null)
 {
     public static string StateName(SourceState s) => s switch
     {
@@ -307,6 +318,124 @@ public sealed class SignInCaseService(ISignInEvidenceSource src, SubjectScope sc
         else notes.Add("These results are what Microsoft recorded at the time of the sign-in. The policies may have been changed since.");
         return new EventView(ev, ev.CaPolicies?.Where(p => !p.IsReportOnly).ToList(), ev.CaPolicies?.Where(p => p.IsReportOnly).ToList(), ev.CaPolicies is not null, notes);
     }
+
+    private SignInPlaybooks Playbooks => playbooks ?? SignInPlaybooks.Empty;
+
+    /// <summary>Diagnoses one or more selected sign-ins of the caller's own case. More than one is marked multi-event. The result is kept on the case for export.</summary>
+    public Diagnosis Analyze(Caller c, AnalyzeRequest r)
+    {
+        var cs = InvestigationInput.IsCaseId(r.CaseId) ? cases.Get(c.Oid, r.CaseId!) : null;
+        if (cs is null) throw new CaseNotFoundException();
+        var ids = (r.SignInIds ?? []).Distinct().ToList();
+        if (ids.Count > 50) throw new ArgumentException("Choose 50 sign-ins or fewer.");
+        if (ids.Any(i => !InvestigationInput.IsEventId(i) || cs.Events.All(e => e.Id != i))) throw new CaseNotFoundException();   // an id that is not in this case looks like a missing case
+        if (ids.Count == 0 && cs.Events.Count > 0) throw new ArgumentException("Choose at least one sign-in to analyse, or choose all.");
+
+        var d = SignInDiagnosis.Run(cs, ids, Playbooks, opt.RetentionDays);
+        cases.Replace(c.Oid, cs with { Findings = d.Findings, RecommendedChecks = d.RecommendedChecks, SelectedSignInIds = d.AnalysedIds });
+        audit.Record("analyze", c.Oid, cs.SubjectUserId, cs.CaseId, cs.WindowUtc, ids.Count, d.Certainty.ToLowerInvariant());
+        return d;
+    }
+
+    /// <summary>JSON, CSV or a print view of the caller's own case. IP address and location are left out unless the caller ticked them. Nothing is stored.</summary>
+    public ExportFile Export(Caller c, string name, string caseId, ExportRequest r)
+    {
+        var cs = InvestigationInput.IsCaseId(caseId) ? cases.Get(c.Oid, caseId) : null;
+        if (cs is null) throw new CaseNotFoundException();
+        var format = (r.Format ?? "").ToLowerInvariant();
+        if (!SignInExport.Formats.Contains(format)) throw new ArgumentException("Format must be json, csv or print.");
+        var file = SignInExport.Build(cs, format, r.IncludeLocation, c.Oid, InvestigationInput.Clip(name, 100), clock.GetUtcNow());
+        audit.Record("export", c.Oid, cs.SubjectUserId, cs.CaseId, cs.WindowUtc, cs.Events.Count, r.IncludeLocation ? format + "+location" : format);
+        return file;
+    }
+
+    // ---- Phase 3 ----
+
+    /// <summary>What Intune says about the device used in one sign-in of the caller's own case. Off, unconnected or refused all give an UNKNOWN device and the rest of the case still works.</summary>
+    public async Task<DeviceEvidence> DeviceAsync(Caller c, string caseId, string signInId, CancellationToken ct)
+    {
+        var cs = InvestigationInput.IsCaseId(caseId) ? cases.Get(c.Oid, caseId) : null;
+        var ev = cs is null || !InvestigationInput.IsEventId(signInId) ? null : cs.Events.FirstOrDefault(e => e.Id == signInId);
+        if (cs is null || ev is null) throw new CaseNotFoundException();
+
+        DeviceEvidence R(string state, string summary, DeviceInfo? d = null, IReadOnlyList<string>? missing = null, params string[] notes) =>
+            new(ev.Id, state, state == DeviceStates.Ok && d is not null && IsKnownCompliance(d.Compliance) ? Certainty.Confirmed : Certainty.Unknown, summary, d, missing ?? [], notes);
+        DeviceEvidence result;
+        if (string.IsNullOrWhiteSpace(ev.DeviceId))
+            result = R(DeviceStates.NoDevice, "This sign-in did not report a registered device, so there is nothing to look up in Intune.");
+        else if (!opt.DeviceCorrelation || devices is null)
+            result = R(EvidenceStates.ConnectorOff, "Device state is unknown: the Intune device lookup is not switched on for this tenant.");
+        else
+        {
+            var f = await devices.FindByEntraDeviceIdAsync(InvestigationInput.Clip(ev.DeviceId, 64), ct);
+            result = f.State switch
+            {
+                SourceState.Ok when f.Ambiguous => R(DeviceStates.Ambiguous, "More than one Intune device matches, so none is shown."),
+                SourceState.Ok when f.Device is null => R(DeviceStates.NotFound, "Intune has no device with this id. It may be unmanaged, or removed since."),
+                SourceState.Ok => R(DeviceStates.Ok, DeviceSummary(f.Device!, ev), f.Device, null, "Intune shows the state now, which may differ from the state at the time of the sign-in."),
+                SourceState.NoPermission => R(EvidenceStates.NoPermission, "Device state is unknown: Intune refused access.", null, f.MissingPermissions),
+                SourceState.Throttled => R(EvidenceStates.Throttled, "Device state is unknown: Microsoft slowed the reading. Try again in a minute."),
+                SourceState.ConnectorOff => R(EvidenceStates.ConnectorOff, "Device state is unknown: Intune is not connected."),
+                _ => R(EvidenceStates.Error, "Device state is unknown: Intune could not be read."),
+            };
+        }
+        audit.Record("device", c.Oid, cs.SubjectUserId, cs.CaseId, cs.WindowUtc, result.Device is null ? 0 : 1, result.State);
+        return result;
+    }
+
+    private static bool IsKnownCompliance(string s) => s is "compliant" or "noncompliant";
+
+    private static string DeviceSummary(DeviceInfo d, SignInCaseEvent ev)
+    {
+        var text = d.Compliance switch
+        {
+            "compliant" => "Intune reports this device as compliant now.",
+            "noncompliant" => "Intune reports this device as not compliant now.",
+            var other => $"Intune reports the compliance state \"{other}\". This tool does not interpret it.",
+        };
+        if (ev.ErrorCode == 53000 && d.Compliance == "compliant")
+            text += " The sign-in record says a compliant device was needed and not met at that time, so compliance may have changed since.";
+        return text;
+    }
+
+    /// <summary>A fixed question about a case already loaded. No free text, no new tenant read, no AI.</summary>
+    public FollowUpAnswer FollowUp(Caller c, string caseId, FollowUpRequest r)
+    {
+        var cs = InvestigationInput.IsCaseId(caseId) ? cases.Get(c.Oid, caseId) : null;
+        if (cs is null) throw new CaseNotFoundException();
+        var key = (r.Key ?? "").Trim().ToLowerInvariant();
+        if (SignInFollowUps.Keys.All(k => k.Key != key)) throw new ArgumentException("Choose one of the listed questions.");
+        SignInCaseEvent? sel = null;
+        if (r.SignInId is not null)
+        {
+            sel = InvestigationInput.IsEventId(r.SignInId) ? cs.Events.FirstOrDefault(e => e.Id == r.SignInId) : null;
+            if (sel is null) throw new CaseNotFoundException();
+        }
+        var a = SignInFollowUps.Answer(cs, key, sel);
+        audit.Record("followup", c.Oid, cs.SubjectUserId, cs.CaseId, cs.WindowUtc, a.EvidenceIds.Count, key);
+        return a;
+    }
+
+    /// <summary>The recommendation an approver would read. Needs a diagnosis first. Names no person.</summary>
+    public ChangePackage ChangeDraft(Caller c, string caseId)
+    {
+        var cs = InvestigationInput.IsCaseId(caseId) ? cases.Get(c.Oid, caseId) : null;
+        if (cs is null) throw new CaseNotFoundException();
+        var p = SignInChangeDraft.Build(cs, playbooks?.Version ?? "none");
+        audit.Record("change-draft", c.Oid, cs.SubjectUserId, cs.CaseId, cs.WindowUtc, cs.Findings.Count, "draft");
+        return p;
+    }
+
+    public void RecordSubmitted(Caller c, string caseId, string requestId)
+    {
+        var cs = InvestigationInput.IsCaseId(caseId) ? cases.Get(c.Oid, caseId) : null;
+        if (cs is null) throw new CaseNotFoundException();
+        audit.Record("change-draft", c.Oid, cs.SubjectUserId, cs.CaseId, cs.WindowUtc, cs.Findings.Count, "submitted " + requestId);
+    }
+
+    /// <summary>Reads a typed question into search fields. Nothing is read from the tenant and nothing is stored or audited; the person confirms before any search runs.</summary>
+    public SignInQuestionReading Interpret(SignInQuestionRequest r) =>
+        SignInQuestion.Parse(r.Question, r.TimeZone, clock.GetUtcNow(), opt.AppAliases.Keys);
 
     private (string[]? Names, string? Display) ResolveApp(string? app)
     {

@@ -24,6 +24,8 @@ public sealed class InvestigationOptions
     public string? TenantId { get; set; }
     /// <summary>True when real Entra tokens are used: a missing tenant claim is then refused. Dev tokens have none.</summary>
     public bool RequireTenantClaim { get; set; }
+    /// <summary>Phase 3: look the sign-in's device up in Intune. Off by default: it needs DeviceManagementManagedDevices.Read.All, which is a separate approval.</summary>
+    public bool DeviceCorrelation { get; set; }
 }
 
 /// <summary>The states that must never be merged (spec section 5). A case carries exactly one.</summary>

@@ -368,3 +368,66 @@ Question bar and chat entry, playbooks and diagnosis (the screen says "Diagnosis
 
 ### Tests
 Core 332 pass (+55, 1 skipped), API 57 pass (+11, 6 consecutive runs), frontend 49 pass (+10), `tsc -b` clean, build OK. The API tests must be built to a separate folder while the dev API process holds its DLLs (`dotnet test ... --artifacts-path <scratch>`).
+
+## 2026-12-23 — ENG-002 Phase 2: playbooks, diagnosis, chat entry, export, audit completion
+
+Still flag-off by default and fake Graph only. No live probe has been run. Not committed.
+
+### Built
+1. **Playbooks**: `backend/data/seed/signin-playbooks.json` (14 categories, 19 code entries from the spec table, a fallback). Meaning and first check are copied from the spec table. Every entry is `draft-pending-SME`; 500121 is `smeToConfirm`. `SignInPlaybookLoader` refuses a duplicate code, an unknown category or any link that is not a static https `*.microsoft.com` link.
+2. **Diagnosis** (`Core/InvestigationDiagnosis.cs`, deterministic, no AI): CONFIRMED needs the code in the table plus Microsoft's reason; LIKELY needs two listed pieces of evidence; UNKNOWN says what is missing. A CA policy is named only from an applied entry with result `failure`; report-only results are listed apart and never explain a block; a prompt for more proof (50076 and similar) is never read as a failed MFA; a later success to the same app is stated; at most 3 checks; no events never means "no issue"; each failure state has its own answer. `POST /analyze` stores the result on the case and audits `analyze`.
+3. **Chat entry**: when ENG-002 is on, a sign-in question in the chat returns an answer with an "Open the sign-in investigation screen" action (`open-signin`). The AI is not called and nothing is read. The question travels in router state, not the URL. The classifier now also treats "why was/is/did ... blocked/denied/locked out" as an investigation (the spec's own example did not match before). `POST /interpret` reads person, date, time and app by rules; the person confirms before searching.
+4. **Export**: `POST /{caseId}/export` gives JSON, CSV or a print view, built on demand and never stored. IP and location are left out unless ticked. CSV cells starting `= + - @` tab or CR are neutralised; the print view is HTML-encoded and links only to static microsoft.com pages. Headers: `no-store`, a CSP, `nosniff`. Audited as `export` (format, plus `+location`).
+5. **Audit store**: monthly rotation (`audit-yyyy-MM.jsonl`), the hash chain carries across files, verification spans files. `Audit:RetentionDays` (default 0 = keep everything); above 0, rotated files older than that are deleted and verification starts at the oldest remaining event's own PrevHash.
+6. **Frontend**: question bar ("Read it"), "Analyse this sign-in" and "Analyse all", a "What happened?" panel (word and icon badge, `aria-live`, up to 3 checks with links and a "you will know it worked when" line), export buttons with an "Include IP address and location" box (off), `DiagnosisPanel`, `downloadPost` in the client, and the mock layer mirrors the rules.
+
+### Decisions for you
+- **`Audit:RetentionDays` is one shared store.** Setting it to 90 would also trim approval audit history, not only sign-in events. It stays 0 until you decide.
+- Playbook portal paths, links, the draft wording and the 500121 meaning need a Microsoft identity specialist.
+- Current CA policy configuration ("as it is now") is not built.
+- The old chat sign-in path still runs when ENG-002 is off.
+- The live tenant probe still needs your written approval. Phase 3 (follow-ups, Intune correlation, change draft) is not started.
+
+### Tests
+Core 382 pass (+50, 1 skipped), API 63 pass (+6, 3 consecutive runs), frontend 59 pass (+10), `tsc -b` clean, `npm run build` OK (same chunk-size warning).
+
+## 2026-12-23 — ENG-002 Phase 3: follow-ups, Intune device correlation, change draft
+
+Scope chosen by you: all three, minimal; change draft is a free-text recommendation (no catalogue scenario). Deterministic, no AI, no tenant writes, fake sources only. Flag off by default. Not committed.
+
+### Built
+1. **Follow-ups** (`POST /{caseId}/followup`): four fixed questions (what happened next, did the same error repeat, were other apps affected, which policies were involved). No free text. Answers come only from the case already loaded; nothing new is read. Each states its limits (a filtered search did not read other apps; empty proves nothing). Audited `followup`.
+2. **Device correlation** (`GET /events/{id}/device?caseId=`): looks the Entra device id up in Intune by `azureADDeviceId` (spec R2). New switch `Investigations:SignIn:DeviceCorrelation`, **off by default** because it needs `DeviceManagementManagedDevices.Read.All`. States stay apart: ok, not-found, no-device, ambiguous, no-permission, throttled, connector-off, error. Anything but a known compliant/noncompliant word gives UNKNOWN; an unrecognised compliance word is shown as written. The result is labelled "state now". Reads only compliance, OS, version and last sync. Audited `device`. Spec test 8: the rest of the case works when Intune is off or refused.
+3. **Change draft** (`POST /{caseId}/change-draft`): needs a diagnosis first. Builds a server-side package (`signin-recommendation`, "Recommendation only", marked draft-pending-SME) that names no person, then with `submit=true` goes through the existing `/changes` workflow via the new `ChangeRequestService.SubmitServerPackage` (the shared `Enqueue` now backs both paths). Pending, hashed, audited, separation of duties unchanged, `productionChange` always false. Audited `change-draft` (draft, then "submitted CR-xxxx").
+4. **Frontend**: "Check the device", follow-up buttons, "Create change draft" then "Submit for approval" (preview first), link to `/approval`. Mock mirrors all three.
+
+### Decisions and open items
+- Device lookup needs your approval for the extra Graph permission before the flag is turned on anywhere real. `GraphDeviceEvidenceSource` has never run against a tenant.
+- The change draft's wording and the 'signin-recommendation' type need a quick look from whoever approves changes. Approvers see policy names and error codes, never the person.
+- Not built: current Conditional Access configuration ("as it is now"), beta non-interactive sign-ins (D4), delegated access (D1).
+
+### Tests
+Core 397 pass (+15, 1 skipped), API 66 pass (+3, 3 consecutive runs), frontend 64 pass (+5), `tsc -b` clean, build OK.
+
+## 2026-12-23 — Executive overview redesign (frontend only)
+
+Spec: `docs/HexaControl360_Executive_Redesign_Spec.md`; target `docs/design/executive-target.png`. No file under `backend/` was touched (compared with a snapshot taken before the work). Not committed.
+
+- `pages/Executive.tsx` rewritten; `pages/executiveModel.ts` (pure counting/sorting), `content/riskPresentation.ts` (titles, default owners, score captions, Ask routing; wording and owners are drafts for the Product Owner).
+- Rules: a workload is assessed if it has a Healthy/Attention/Critical finding; Critical = status Critical, "High" = status Attention; Sample/Info/Unavailable never count. Purview never shows a score (hard-coded by name: the API cannot say its score is null and still returns the seeded value). Ask goes to `/advisor` (router state, autorun) or `/plan` for "what to fix first" questions.
+- `WorkloadDrawer` got two optional props (`scoreNote`, `focus`); behaviour is unchanged without them. Old verdict/gauge/kpi/road CSS removed; `.sev` kept (Advisor uses it).
+- Mock mode (`api/mock.ts`): Entra, Defender, Intune are "assessed" with one critical and two attention findings, Purview/Azure stay Sample, so the page reproduces the design. This also changes the Posture page and drawer in mock mode (the drawer banner then says "Real data" for those three).
+- Tests: `pages/executive.test.tsx` (12). Frontend 75 pass with `npx vitest run --pool=vmThreads` (the default pool fails to start the suite here), `tsc -b` clean, build OK.
+- Open: "High" counts every Attention finding (e.g. Secure Score under 100% is always Attention); Azure score can be seeded when it has no assessments; live view not checked against a tenant.
+
+### 2026-12-23 (later): left sidebar menu
+
+- `app/Layout.tsx` + `Layout.module.css` rewritten: from 1100 px the menu is a 220 px left sidebar (icons + labels, collapse button, choice kept in `localStorage` key `hc360.nav.collapsed`); below 1100 px it is the old row of tabs. The Policy Advisor gets the 68 px icon strip between 1100 and 1499 px so its own side panels keep their width. Print gets the full width back. This is shared by every page.
+- Checked in mock mode at 1280 px: Posture, Readiness, Improvement Plan, Approval, Onboarding, sign-in investigation (no horizontal overflow). `app/layout.test.tsx` added. Frontend 77 tests pass with `--pool=vmThreads`.
+- Open: on very wide screens the page is centered beside the sidebar (left-align is a one-line CSS change); `/report` print output not visually checked; not checked against the live tenant.
+- 2026-12-23: the Executive page no longer has the 1500 px width cap or centering (spec section 6 said 1500 px). It fills the space beside the sidebar and starts at the same left edge as the other pages, which looked wrong on wide screens when centered. To bring the cap back, add `max-width:1500px` to `.xo` in `styles/app.css`.
+- 2026-12-23: each Executive coverage card now carries a small plain-language line: what the percentage measures (`SCORE_BASIS` in `content/riskPresentation.ts`) plus "From your data: ..." (the `currentState` of entra-1, defender-2, intune-1 or azure-2; never from Sample or Unavailable findings). Purview says it has no score and why; unassessed cards say no live data yet. Mock evidence lines do not reconcile with the mock scores (the live ones come from the same collector as the score).
+- 2026-12-23: Executive page made compact (smaller type and spacing, wider risk columns) so it needs less scrolling on laptops: about 918 px tall at 1366 px wide, 901 px at 1536 px. All `.xo-*` rules are in the last block of `styles/app.css`.
+- 2026-12-23: Policy Advisor dropdowns checked. "Which people does this cover?" comes from `GET /scenarios` (catalogue.json seed, then `DemoService.AdvisorAsync` overlays live counts). Only "All enabled members" is live by default; "Finance users" and "Pilot group" stay seed numbers (126 and 25, plus a 113/13 device split for Finance) until `Graph:ScopeGroups:finance` / `:pilot` name real Entra groups (App Service: `Graph__ScopeGroups__finance`, `Graph__ScopeGroups__pilot`; needs group read consent; device split only for groups of 300 users or fewer; refresh within `Graph:CacheSeconds`). "Rollout style" is the fixed catalogue.json `modes` list (an SME-owned product choice, not tenant data). Frontend change: `plainLabel` now shows "(example numbers)" for a seed group instead of hiding the marker. Product Owner still has to supply the two group names.
+- 2026-12-23: live mode must not show example data as real (frontend only, `content/exampleData.ts`). A workload whose facts contain the server's "Sample data: no live data..." line is an example: Posture cards show "Not connected" with no score or improvement count, the drawer says so, and the Report scorecard shows "Example data". Purview never shows a score (the API still sends the seeded 54). "Prioritized gaps" and the Report overall score leave example areas out (the server's totals still include their seeded counts, which is a backend fact). Advisor group dropdown in a live tenant lists only groups marked "(live)"; if none are, all are marked "(example numbers)". Remaining example content in live mode, all labelled: the demo approval package on the Approval page, and any workload without a connector. Finance and Pilot become live only when `Graph__ScopeGroups__finance` / `__pilot` are set.
+- 2026-12-23: Policy Advisor first open fixed. The conversation panel (`.ad-thread`) used to scroll itself to the bottom on load (the `endRef` effect) and had its own inner scroll, which hid "Needs your attention" and the top of the starters. Now it only follows the conversation once there is a message or a pending reply, and the empty state has no inner scroll (`.ad-thread.empty`), so the page opens at the top and scrolls as a whole. Test in `pages/livedata.test.tsx`.

@@ -30,7 +30,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(seed);
         services.AddSingleton(new AdvisorEngine(seed.Catalogue));
         services.AddSingleton(GuidanceLoader.Load(Resolve("Seed:Path", "data/seed")));
-        services.AddSingleton<IAuditStore>(new JsonLinesAuditStore(Resolve("Audit:Path", "data/audit.jsonl")));
+        services.AddSingleton<IAuditStore>(new JsonLinesAuditStore(Resolve("Audit:Path", "data/audit.jsonl"), config.GetValue<int>("Audit:RetentionDays")));
         services.AddSingleton(TimeProvider.System);
         var crOpts = new ChangeRequestOptions();
         config.GetSection("Approvals").Bind(crOpts);
@@ -45,6 +45,7 @@ public static class ServiceCollectionExtensions
             services.AddSingleton<ILicenceReader, DemoLicenceReader>();
             services.AddSingleton<IDeviceReader, DemoDeviceReader>();
             services.AddSingleton<ISignInEvidenceSource>(sp => FakeSignInSource.Standard(sp.GetRequiredService<TimeProvider>().GetUtcNow()));
+            services.AddSingleton<IDeviceEvidenceSource, FakeDeviceEvidenceSource>();
         }
 
         // ENG-002 sign-in investigation. Access control and audit are registered first and are what every route goes through.
@@ -57,8 +58,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(sp => new InvestigationAccess(inv, sp.GetRequiredService<InvestigationAudit>()));
         services.AddSingleton(sp => new SubjectScope(sp.GetRequiredService<ISignInEvidenceSource>(), inv));
         services.AddSingleton(sp => new CaseStore(inv, sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(SignInPlaybookLoader.Load(Resolve("Seed:Path", "data/seed")));
         services.AddSingleton(sp => new SignInCaseService(sp.GetRequiredService<ISignInEvidenceSource>(), sp.GetRequiredService<SubjectScope>(),
-            sp.GetRequiredService<CaseStore>(), sp.GetRequiredService<InvestigationAudit>(), inv, sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<CaseStore>(), sp.GetRequiredService<InvestigationAudit>(), inv, sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<SignInPlaybooks>(), sp.GetService<IDeviceEvidenceSource>()));
         services.AddSingleton<AnswerStore>();
         services.AddSingleton(sp => new LicenceService(sp.GetRequiredService<ILicenceReader>(), sp.GetRequiredService<IAuditStore>(), sp.GetRequiredService<AnswerStore>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new DeviceService(sp.GetRequiredService<IDeviceReader>(), sp.GetRequiredService<IAuditStore>(), sp.GetRequiredService<AnswerStore>(), sp.GetRequiredService<TimeProvider>()));
@@ -107,7 +109,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<AdvisorChatService>(sp => new AdvisorChatService(
             sp.GetRequiredService<DemoService>(), opts, sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AdvisorChatService>>(),
-            sp.GetService<IAdvisorLlm>(), sp.GetService<AdvisorAgent>(), features, sp.GetService<InvestigationService>(), sp.GetService<LicenceService>(), sp.GetService<DeviceService>()));
+            sp.GetService<IAdvisorLlm>(), sp.GetService<AdvisorAgent>(), features, sp.GetService<InvestigationService>(), sp.GetService<LicenceService>(), sp.GetService<DeviceService>(), sp.GetService<InvestigationOptions>()));
         return services;
     }
 }

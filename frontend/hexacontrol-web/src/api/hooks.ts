@@ -3,7 +3,7 @@ import { api } from './client'
 import type {
   AdvisorRequest, AdvisorResult, ApprovalPackage, ChatRequest, ChatResponse, AuditEvent, Conflict, ConnectorHealth, Decision,
   AdvisorSuggestion, DecisionResult, Finding, ImpactPreview, Plan, PolicyDraft, Posture, ReadinessReport,
-  EntityType, LookupResponse, SignInStatus, SignInLookup, SignInSearchRequest, SignInCase, SignInEventView, ScenarioCatalogue, Tenant, Workload, AuditVerification, ChangeDecisionResult, ChangeRequest, ChangeRequestView, SubmitChange,
+  EntityType, LookupResponse, SignInStatus, SignInLookup, SignInSearchRequest, SignInCase, SignInEventView, SignInDiagnosis, SignInReading, DeviceEvidence, FollowUpAnswer, ChangeDraftResult, SignInExportFormat, ScenarioCatalogue, Tenant, Workload, AuditVerification, ChangeDecisionResult, ChangeRequest, ChangeRequestView, SubmitChange,
 } from './types'
 
 export const useTenant = () => useQuery({ queryKey: ['tenant'], queryFn: () => api.get<Tenant>('/tenant') })
@@ -104,3 +104,21 @@ export const useSignInEvent = (caseId: string | undefined, eventId: string | und
     retry: false,
     staleTime: Infinity,
   })
+
+export const useSignInInterpret = () =>
+  useMutation({ mutationFn: (v: { question: string; timeZone: string }) => api.post<SignInReading>('/investigations/signin/interpret', v) })
+export const useSignInAnalyze = () =>
+  useMutation({ mutationFn: (v: { caseId: string; signInIds: string[] }) => api.post<SignInDiagnosis>('/investigations/signin/analyze', v) })
+/** Builds the file on the server and downloads it. The case id is opaque; nothing about the person is in the URL. */
+export const exportSignIn = (caseId: string, format: SignInExportFormat, includeLocation: boolean) =>
+  api.downloadPost(`/investigations/signin/${encodeURIComponent(caseId)}/export`, { format, includeLocation })
+
+export const useSignInDevice = () =>
+  useMutation({ mutationFn: (v: { caseId: string; signInId: string }) =>
+    api.get<DeviceEvidence>(`/investigations/signin/events/${encodeURIComponent(v.signInId)}/device?caseId=${encodeURIComponent(v.caseId)}`) })
+export const useSignInFollowUp = () =>
+  useMutation({ mutationFn: (v: { caseId: string; key: string; signInId?: string | null }) =>
+    api.post<FollowUpAnswer>(`/investigations/signin/${encodeURIComponent(v.caseId)}/followup`, { key: v.key, signInId: v.signInId ?? null }) })
+export const useSignInChangeDraft = () =>
+  useMutation({ mutationFn: (v: { caseId: string; submit: boolean; note?: string }) =>
+    api.post<ChangeDraftResult>(`/investigations/signin/${encodeURIComponent(v.caseId)}/change-draft`, { submit: v.submit, note: v.note }) })

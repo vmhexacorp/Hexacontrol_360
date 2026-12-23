@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { DetailBreakdown, DetailTable, Finding, FindingStatus, WorkloadPosture } from '../api/types'
 import { useWorkloadFindings } from '../api/hooks'
@@ -8,7 +8,15 @@ const ORDER: FindingStatus[] = ['Critical', 'Attention', 'Unavailable', 'Info', 
 const statusOf = (f: Finding): FindingStatus => f.status ?? 'Info'
 
 /** Inline detail panel shown under the area cards: no overlay, the overview stays visible and comparable. */
-export function WorkloadDrawer({ workload, areaName, onClose }: { workload: WorkloadPosture | null; areaName?: string; onClose: () => void }) {
+export interface FocusRequest { id: string; seq: number }
+
+/**
+ * scoreNote: when given, replaces the score block (a workload that is not scored or not assessed must not show a number).
+ * focus: expand this finding, scroll to it and move keyboard focus to it. A new seq repeats the request.
+ */
+export function WorkloadDrawer({ workload, areaName, onClose, scoreNote, focus }: {
+  workload: WorkloadPosture | null; areaName?: string; onClose: () => void; scoreNote?: string | null; focus?: FocusRequest | null
+}) {
   const findings = useWorkloadFindings(workload?.workload)
   if (!workload) return null
   return (
@@ -25,15 +33,19 @@ export function WorkloadDrawer({ workload, areaName, onClose }: { workload: Work
         </div>
         <button type="button" className="btn" onClick={onClose}>Close ✕</button>
       </div>
-      <div className="dw-score">
-        <div className="dw-score-num" style={{ color: workload.color }}>{workload.score}%</div>
-        <div className="dw-score-bar">
-          <div className="bar" aria-hidden="true"><i style={{ width: `${workload.score}%`, background: workload.color }} /></div>
-          <div className="meta">Share of recommended controls in place · {workload.improvements} improvements identified</div>
-        </div>
-      </div>
+      {scoreNote
+        ? <div className="dw-score"><div className="dw-score-bar"><b>{scoreNote}</b></div></div>
+        : (
+          <div className="dw-score">
+            <div className="dw-score-num" style={{ color: workload.color }}>{workload.score}%</div>
+            <div className="dw-score-bar">
+              <div className="bar" aria-hidden="true"><i style={{ width: `${workload.score}%`, background: workload.color }} /></div>
+              <div className="meta">Share of recommended controls in place · {workload.improvements} improvements identified</div>
+            </div>
+          </div>
+        )}
       <QueryBoundary query={findings}>
-        {list => <FindingList key={workload.workload} list={list} />}
+        {list => <FindingList key={workload.workload} list={list} focus={focus ?? null} />}
       </QueryBoundary>
     </section>
   )
@@ -49,7 +61,7 @@ function freshness(iso?: string | null): string {
   return `Last updated ${when} (${ago}).`
 }
 
-function FindingList({ list }: { list: Finding[] }) {
+function FindingList({ list, focus }: { list: Finding[]; focus: FocusRequest | null }) {
   const [filter, setFilter] = useState<FindingStatus | 'all'>('all')
   const sorted = useMemo(
     () => [...list].sort((a, b) => ORDER.indexOf(statusOf(a)) - ORDER.indexOf(statusOf(b))),
@@ -60,7 +72,20 @@ function FindingList({ list }: { list: Finding[] }) {
     for (const f of list) c.set(statusOf(f), (c.get(statusOf(f)) ?? 0) + 1)
     return c
   }, [list])
-  const [open, setOpen] = useState<Set<string>>(() => new Set(sorted[0] ? [sorted[0].findingId] : []))
+  const [open, setOpen] = useState<Set<string>>(() => new Set(focus ? [focus.id] : sorted[0] ? [sorted[0].findingId] : []))
+
+  // A review request: show the finding whatever the filter, expand it, scroll to it and put focus on its header.
+  useEffect(() => {
+    if (!focus) return
+    setFilter('all')
+    setOpen(s => new Set(s).add(focus.id))
+    const t = setTimeout(() => {
+      const el = document.getElementById(`fh-${focus.id}`)
+      el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+      el?.focus()
+    }, 0)
+    return () => clearTimeout(t)
+  }, [focus])
 
   if (list.length === 0) {
     return <div className="dw-empty"><b>No findings returned for this workload.</b><div className="meta">Check the connector on the Onboarding page.</div></div>
@@ -115,7 +140,7 @@ function FindingCard({ f, open, onToggle }: { f: Finding; open: boolean; onToggl
 
   return (
     <article className={`dw-card st-${status.toLowerCase()}`}>
-      <button type="button" className="dw-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
+      <button type="button" className="dw-head" id={`fh-${f.findingId}`} aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
         <span className={`dw-pill st-${status.toLowerCase()}`}>{status}</span>
         <span className="dw-title">{f.currentState}</span>
         <span className="dw-chev" aria-hidden="true">{open ? '▾' : '▸'}</span>

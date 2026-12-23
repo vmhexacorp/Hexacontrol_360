@@ -1,0 +1,251 @@
+{
+  "schemaVersion": 1,
+  "data": {
+    "version": "draft-1",
+    "status": "draft-pending-SME",
+    "note": "Meanings and first checks are copied from the ENG-002 specification table. Portal paths and links are drafts for a Microsoft identity specialist to validate.",
+    "categories": {
+      "Success": {
+        "portalPath": "Microsoft Entra admin center > Identity > Monitoring & health > Sign-in logs",
+        "portalUrl": "https://entra.microsoft.com/",
+        "prerequisite": "Read access to the sign-in logs (Entra ID P1 or P2).",
+        "userImpact": "None. This is a read-only check.",
+        "validate": "No action needed."
+      },
+      "Credential": {
+        "portalPath": "Microsoft Entra admin center > Identity > Users > All users > the person > Authentication methods",
+        "portalUrl": "https://entra.microsoft.com/",
+        "prerequisite": "Read access to the user and the sign-in logs.",
+        "userImpact": "The person may need to reset their password through the normal process.",
+        "validate": "After the person signs in again, a new sign-in with error code 0 appears in the sign-in logs."
+      },
+      "Lockout or risk": {
+        "portalPath": "Microsoft Entra admin center > Identity > Monitoring & health > Sign-in logs",
+        "portalUrl": "https://entra.microsoft.com/",
+        "prerequisite": "Read access to the sign-in logs (Entra ID P1 or P2).",
+        "userImpact": "None. This is a read-only check.",
+        "validate": "Open the sign-in entry and read Microsoft's failure reason to tell a lockout from a risk block."
+      },
+      "Account": {
+        "portalPath": "Microsoft Entra admin center > Identity > Users > All users > the person",
+        "portalUrl": "https://entra.microsoft.com/",
+        "prerequisite": "Read access to the user.",
+        "userImpact": "None while checking. Enabling an account is a separate decision for the identity owner.",
+        "validate": "The account shows as enabled and a new sign-in with error code 0 appears in the sign-in logs."
+      },
+      "App assignment": {
+        "portalPath": "Microsoft Entra admin center > Identity > Applications > Enterprise applications > the app > Users and groups",
+        "portalUrl": "https://entra.microsoft.com/",
+        "prerequisite": "Read access to enterprise applications.",
+        "userImpact": "None while checking.",
+        "validate": "The person appears under the app's users and groups, and a new sign-in succeeds."
+      },
+      "Consent": {
+        "portalPath": "Microsoft Entra admin center > Identity > Applications > Enterprise applications > the app > Permissions",
+        "portalUrl": "https://entra.microsoft.com/",
+        "prerequisite": "Read access to enterprise applications.",
+        "userImpact": "None while checking. Granting consent is a separate decision for an administrator.",
+        "validate": "The app's permissions show as consented, and a new sign-in succeeds."
+      },
+      "Interrupted": {
+        "portalPath": "Microsoft Entra admin center > Identity > Monitoring & health > Sign-in logs",
+        "portalUrl": "https://entra.microsoft.com/",
+        "prerequisite": "Read access to the sign-in logs (Entra ID P1 or P2).",
+        "userImpact": "None. This is a read-only check.",
+        "validate": "A later sign-in by the same person to the same app shows error code 0."
+      },
+      "MFA not passed": {
+        "portalPath": "Microsoft Entra admin center > Identity > Users > All users > the person > Authentication methods",
+        "portalUrl": "https://entra.microsoft.com/",
+        "prerequisite": "Read access to the user's registered authentication methods.",
+        "userImpact": "None while checking.",
+        "validate": "The person has a usable method registered, and a new sign-in succeeds."
+      },
+      "Device (CA)": {
+        "portalPath": "Microsoft Intune admin center > Devices > All devices > the device",
+        "portalUrl": "https://intune.microsoft.com/",
+        "prerequisite": "Read access to Intune devices.",
+        "userImpact": "None while checking. Fixing a device is a separate step for the device owner.",
+        "validate": "The device shows the required state and a new sign-in succeeds."
+      },
+      "App (CA)": {
+        "portalPath": "Microsoft Entra admin center > Identity > Monitoring & health > Sign-in logs",
+        "portalUrl": "https://entra.microsoft.com/",
+        "prerequisite": "Read access to the sign-in logs (Entra ID P1 or P2).",
+        "userImpact": "None. This is a read-only check.",
+        "validate": "A new sign-in from an approved client app succeeds."
+      },
+      "CA block": {
+        "portalPath": "Microsoft Entra admin center > Identity > Protection > Conditional Access > Policies",
+        "portalUrl": "https://entra.microsoft.com/",
+        "prerequisite": "Read access to Conditional Access (Policy.Read.All).",
+        "userImpact": "None. This is a read-only check.",
+        "validate": "Re-read the sign-in entry after any change: the policy result for the new sign-in is success or not applied."
+      },
+      "Security policy": {
+        "portalPath": "Microsoft Entra admin center > Identity > Monitoring & health > Sign-in logs",
+        "portalUrl": "https://entra.microsoft.com/",
+        "prerequisite": "Read access to the sign-in logs (Entra ID P1 or P2).",
+        "userImpact": "None. This is a read-only check.",
+        "validate": "Read the failure reason in the sign-in entry and confirm which policy it names."
+      },
+      "MFA": {
+        "portalPath": "Microsoft Entra admin center > Identity > Monitoring & health > Sign-in logs",
+        "portalUrl": "https://entra.microsoft.com/",
+        "prerequisite": "Read access to the sign-in logs (Entra ID P1 or P2).",
+        "userImpact": "None. This is a read-only check.",
+        "validate": "Read the failure reason in the sign-in entry."
+      },
+      "Unknown": {
+        "portalPath": "Microsoft Entra admin center > Identity > Monitoring & health > Sign-in logs (look up the code in Microsoft's error reference)",
+        "portalUrl": "https://learn.microsoft.com/entra/identity-platform/reference-error-codes",
+        "prerequisite": "Read access to the sign-in logs (Entra ID P1 or P2).",
+        "userImpact": "None. This is a read-only check.",
+        "validate": "Match the code and Microsoft's reason with the reference page."
+      }
+    },
+    "entries": [
+      {
+        "code": 0,
+        "category": "Success",
+        "meaning": "Sign-in succeeded",
+        "firstCheck": "None",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 50126,
+        "category": "Credential",
+        "meaning": "Wrong user name or password",
+        "firstCheck": "Confirm the account typed; password self-service",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 50055,
+        "category": "Credential",
+        "meaning": "Password expired",
+        "firstCheck": "Reset through the normal process",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 50053,
+        "category": "Lockout or risk",
+        "meaning": "Locked after repeated attempts, or malicious IP",
+        "firstCheck": "Read the failure reason to tell which",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 50057,
+        "category": "Account",
+        "meaning": "Account disabled",
+        "firstCheck": "Confirm with identity owner why",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 50105,
+        "category": "App assignment",
+        "meaning": "User not assigned to the app",
+        "firstCheck": "Review app assignment",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 65001,
+        "category": "Consent",
+        "meaning": "Consent missing",
+        "firstCheck": "Review app consent with an admin",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 50058,
+        "category": "Interrupted",
+        "meaning": "No usable sign-in session; often normal",
+        "firstCheck": "Look for a later success",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 50140,
+        "category": "Interrupted",
+        "meaning": "\"Keep me signed in\" prompt",
+        "firstCheck": "Normal; look for a later success",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 50072,
+        "category": "Interrupted",
+        "meaning": "MFA registration needed",
+        "firstCheck": "Check authentication methods registration",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 50079,
+        "category": "Interrupted",
+        "meaning": "MFA required; registration or federated claim needed",
+        "firstCheck": "Check registration or federation",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 50076,
+        "category": "Interrupted",
+        "meaning": "MFA required",
+        "firstCheck": "Look for the following attempt",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 50074,
+        "category": "MFA not passed",
+        "meaning": "Strong authentication required and challenge not passed",
+        "firstCheck": "Check registered methods",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 53000,
+        "category": "Device (CA)",
+        "meaning": "Policy needs a compliant device",
+        "firstCheck": "Check device compliance in Intune",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 53001,
+        "category": "Device (CA)",
+        "meaning": "Policy needs a domain-joined device",
+        "firstCheck": "Check join state",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 53002,
+        "category": "App (CA)",
+        "meaning": "App is not an approved client app",
+        "firstCheck": "Check which client was used",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 53003,
+        "category": "CA block",
+        "meaning": "Blocked by Conditional Access",
+        "firstCheck": "Read the applied policies",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 530032,
+        "category": "Security policy",
+        "meaning": "Blocked by a security policy",
+        "firstCheck": "Read the failure reason",
+        "status": "draft-pending-SME"
+      },
+      {
+        "code": 500121,
+        "category": "MFA",
+        "meaning": "Not verified against the reference page; SME to confirm",
+        "firstCheck": "Read the failure reason",
+        "status": "draft-pending-SME",
+        "smeToConfirm": true
+      }
+    ],
+    "fallback": {
+      "code": null,
+      "category": "Unknown",
+      "meaning": "Microsoft returned a code this tool does not explain. The code and Microsoft's reason are shown as written.",
+      "firstCheck": "Look up the code",
+      "status": "draft-pending-SME"
+    }
+  }
+}

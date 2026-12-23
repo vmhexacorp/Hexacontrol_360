@@ -45,6 +45,7 @@ public sealed class SignInFactory : HexaFactory
         builder.UseSetting("Investigations:SignIn:Enabled", "true");
         builder.UseSetting("Investigations:SignIn:AllowedGroupIds:0", FakeSignInSource.AllowedGroup);
         builder.UseSetting("Investigations:SignIn:RequestsPerMinute", "1000");
+        builder.UseSetting("Investigations:SignIn:DeviceCorrelation", "true");
         builder.UseSetting("Graph:TenantId", Tenant);
         builder.ConfigureLogging(l => l.AddProvider(Logs));
         builder.ConfigureServices(s => s.AddSingleton<IAdvisorLlm>(Llm));
@@ -231,6 +232,185 @@ public class SignInApiTests(SignInFactory on, HexaFactory off, SignInLimitFactor
         string log;
         lock (on.Logs.Lines) log = string.Join("\n", on.Logs.Lines);
         foreach (var s in secrets) Assert.DoesNotContain(s, log);
+        Assert.Equal(0, on.Llm.Calls);
+    }
+
+    // ---- Phase 2: interpret, analyze, export, chat hand-off ----
+
+    private async Task<string> NewCase(string user = "p2-a", string? person = null)
+    {
+        var c = await Json(await Send(on, "Consultant", HttpMethod.Post, $"{Base}/search", Search(person ?? FakeSignInSource.Alex), user: user));
+        return c.GetProperty("caseId").GetString()!;
+    }
+
+    [Fact]
+    public async Task Phase2_routes_follow_the_same_flag_role_and_tenant_rules()
+    {
+        foreach (var (m, url, body) in new (HttpMethod, string, object?)[]
+                 { (HttpMethod.Post, $"{Base}/interpret", new { question = "Why was Sam Example blocked yesterday?" }), (HttpMethod.Post, $"{Base}/analyze", new { caseId = "0123456789abcdef01234567", signInIds = new[] { "1001" } }), (HttpMethod.Post, $"{Base}/0123456789abcdef01234567/export", new { format = "json" }) })
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await Send(off, "ProductAdmin", m, url, body)).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Send(on, null, m, url, body)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Send(on, "Viewer", m, url, body)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Send(on, "Consultant", m, url, body, tenant: "some-other-tenant")).StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Interpret_reads_a_question_into_fields_without_searching_or_calling_the_AI()
+    {
+        var r = await Send(on, "Consultant", HttpMethod.Post, $"{Base}/interpret", new { question = "Why was Alex Example blocked from Teams yesterday around 10:30?", timeZone = "Asia/Kolkata" });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var j = await Json(r);
+        Assert.Equal("Alex Example", j.GetProperty("person").GetString());
+        Assert.Equal("10:30", j.GetProperty("time").GetString());
+        Assert.Equal("teams", j.GetProperty("app").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(on, "Consultant", HttpMethod.Post, $"{Base}/interpret", new { question = new string('x', 400) })).StatusCode);
+        Assert.Equal(0, on.Llm.Calls);
+    }
+
+    [Fact]
+    public async Task Analyze_returns_the_diagnosis_and_refuses_other_peoples_cases_and_unknown_events()
+    {
+        var caseId = await NewCase("p2-own");
+        var r = await Send(on, "Consultant", HttpMethod.Post, $"{Base}/analyze", new { caseId, signInIds = new[] { "1001" } }, user: "p2-own");
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var d = await Json(r);
+        Assert.Equal("CONFIRMED", d.GetProperty("certainty").GetString());
+        Assert.Contains("Require compliant device (example)", d.GetProperty("headline").GetString());
+        Assert.True(d.GetProperty("recommendedChecks").GetArrayLength() <= 3);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(on, "ProductAdmin", HttpMethod.Post, $"{Base}/analyze", new { caseId, signInIds = new[] { "1001" } }, user: "p2-intruder")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(on, "Consultant", HttpMethod.Post, $"{Base}/analyze", new { caseId, signInIds = new[] { "nope" } }, user: "p2-own")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(on, "Consultant", HttpMethod.Post, $"{Base}/analyze", new { caseId, signInIds = Array.Empty<string>() }, user: "p2-own")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Export_downloads_safe_files_leaves_out_IP_by_default_and_belongs_to_its_owner()
+    {
+        var caseId = await NewCase("p2-exp");
+        await Send(on, "Consultant", HttpMethod.Post, $"{Base}/analyze", new { caseId, signInIds = new[] { "1001" } }, user: "p2-exp");
+
+        var json = await Send(on, "Consultant", HttpMethod.Post, $"{Base}/{caseId}/export", new { format = "json" }, user: "p2-exp");
+        Assert.Equal(HttpStatusCode.OK, json.StatusCode);
+        Assert.Equal("no-store", json.Headers.CacheControl?.ToString());
+        Assert.Contains("nosniff", json.Headers.GetValues("X-Content-Type-Options"));
+        Assert.Contains("default-src 'none'", json.Headers.GetValues("Content-Security-Policy").Single());
+        Assert.Matches(@"^signin-case-[0-9a-f]{8}-\d{8}\.json$", json.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
+        var text = await json.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("203.0.113.9", text);
+
+        var withIp = await (await Send(on, "Consultant", HttpMethod.Post, $"{Base}/{caseId}/export", new { format = "csv", includeLocation = true }, user: "p2-exp")).Content.ReadAsStringAsync();
+        Assert.Contains("203.0.113.9", withIp);
+
+        var print = await Send(on, "Consultant", HttpMethod.Post, $"{Base}/{caseId}/export", new { format = "print" }, user: "p2-exp");
+        Assert.StartsWith("text/html", print.Content.Headers.ContentType!.MediaType + "");
+
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(on, "ProductAdmin", HttpMethod.Post, $"{Base}/{caseId}/export", new { format = "json" }, user: "p2-intruder")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(on, "Consultant", HttpMethod.Post, $"{Base}/{caseId}/export", new { format = "pdf" }, user: "p2-exp")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Analyze_and_export_are_audited_without_personal_data_and_the_AI_stays_unused()
+    {
+        var caseId = await NewCase("p2-aud");
+        await Send(on, "Consultant", HttpMethod.Post, $"{Base}/analyze", new { caseId, signInIds = new[] { "1001", "1002" } }, user: "p2-aud");
+        await Send(on, "Consultant", HttpMethod.Post, $"{Base}/{caseId}/export", new { format = "json", includeLocation = true }, user: "p2-aud");
+        var audit = await (await Send(on, "ProductAdmin", HttpMethod.Get, $"{Base}/audit")).Content.ReadAsStringAsync();
+        Assert.Contains("\"action\":\"analyze\"", audit);
+        Assert.Contains("\"action\":\"export\"", audit);
+        foreach (var s in new[] { "example.com", "Alex", "203.0.113", "Pune", "Require compliant", "Teams" }) Assert.DoesNotContain(s, audit);
+        string log;
+        lock (on.Logs.Lines) log = string.Join("\n", on.Logs.Lines);
+        foreach (var s in new[] { "example.com", "203.0.113", "Pune", "Require compliant" }) Assert.DoesNotContain(s, log);
+        Assert.Equal(0, on.Llm.Calls);
+    }
+
+    [Fact]
+    public async Task A_sign_in_question_in_the_chat_hands_over_to_the_screen_when_on_and_the_Viewer_is_still_refused()
+    {
+        var q = new { message = "Why was Alex Example blocked from Teams yesterday around 10:30?" };
+        var ok = await Send(on, "Consultant", HttpMethod.Post, "/api/advisor/chat", q);
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        var a = (await Json(ok)).GetProperty("answer");
+        Assert.Equal("INVESTIGATION", a.GetProperty("requestType").GetString());
+        Assert.Contains(a.GetProperty("nextActions").EnumerateArray(), n => n.GetProperty("kind").GetString() == "open-signin");
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(on, "Viewer", HttpMethod.Post, "/api/advisor/chat", q)).StatusCode);
+
+        var old = await Send(off, "Consultant", HttpMethod.Post, "/api/advisor/chat", q);
+        Assert.DoesNotContain("open-signin", await old.Content.ReadAsStringAsync());
+        Assert.Equal(0, on.Llm.Calls);
+    }
+
+    // ---- Phase 3: follow-ups, device, change draft ----
+
+    [Fact]
+    public async Task Phase3_routes_follow_the_same_flag_role_and_tenant_rules_and_status_lists_the_questions()
+    {
+        var status = await Json(await Send(on, "Consultant", HttpMethod.Get, $"{Base}/status"));
+        Assert.True(status.GetProperty("deviceCorrelation").GetBoolean());
+        Assert.Equal(4, status.GetProperty("followUps").GetArrayLength());
+        Assert.False((await Json(await Send(off, "Consultant", HttpMethod.Get, $"{Base}/status"))).GetProperty("deviceCorrelation").GetBoolean());
+
+        var id = "0123456789abcdef01234567";
+        foreach (var (m, url, body) in new (HttpMethod, string, object?)[]
+                 { (HttpMethod.Get, $"{Base}/events/1001/device?caseId={id}", null), (HttpMethod.Post, $"{Base}/{id}/followup", new { key = "policies" }), (HttpMethod.Post, $"{Base}/{id}/change-draft", new { submit = false }) })
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await Send(off, "ProductAdmin", m, url, body)).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Send(on, null, m, url, body)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Send(on, "Viewer", m, url, body)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Send(on, "Consultant", m, url, body, tenant: "some-other-tenant")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await Send(on, "Consultant", m, url, body)).StatusCode);        // a case that does not exist
+        }
+    }
+
+    [Fact]
+    public async Task Follow_up_and_device_answers_come_only_from_the_callers_own_case()
+    {
+        var caseId = await NewCase("p3-own");
+        var f = await Send(on, "Consultant", HttpMethod.Post, $"{Base}/{caseId}/followup", new { key = "next", signInId = "1001" }, user: "p3-own");
+        Assert.Equal(HttpStatusCode.OK, f.StatusCode);
+        Assert.Contains("asked for more proof", (await Json(f)).GetProperty("answer").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(on, "Consultant", HttpMethod.Post, $"{Base}/{caseId}/followup", new { key = "tell me everything" }, user: "p3-own")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(on, "ProductAdmin", HttpMethod.Post, $"{Base}/{caseId}/followup", new { key = "policies" }, user: "p3-intruder")).StatusCode);
+
+        var d = await Json(await Send(on, "Consultant", HttpMethod.Get, $"{Base}/events/1001/device?caseId={caseId}", user: "p3-own"));
+        Assert.Equal("ok", d.GetProperty("state").GetString());
+        Assert.Equal("noncompliant", d.GetProperty("device").GetProperty("compliance").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(on, "ProductAdmin", HttpMethod.Get, $"{Base}/events/1001/device?caseId={caseId}", user: "p3-intruder")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(on, "Consultant", HttpMethod.Get, $"{Base}/events/9999/device?caseId={caseId}", user: "p3-own")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_change_draft_is_previewed_then_submitted_to_the_approval_workflow_and_decided_by_someone_else()
+    {
+        var caseId = await NewCase("p3-draft");
+        await Send(on, "Consultant", HttpMethod.Get, $"{Base}/events/1001/device?caseId={caseId}", user: "p3-draft");
+        var early = await Send(on, "Consultant", HttpMethod.Post, $"{Base}/{caseId}/change-draft", new { submit = false }, user: "p3-draft");
+        Assert.Equal(HttpStatusCode.BadRequest, early.StatusCode);                                              // analyse first
+        await Send(on, "Consultant", HttpMethod.Post, $"{Base}/analyze", new { caseId, signInIds = new[] { "1001" } }, user: "p3-draft");
+
+        var preview = await Json(await Send(on, "Consultant", HttpMethod.Post, $"{Base}/{caseId}/change-draft", new { submit = false }, user: "p3-draft"));
+        Assert.False(preview.GetProperty("submitted").GetBoolean());
+        Assert.False(preview.GetProperty("productionChange").GetBoolean());
+        Assert.DoesNotContain("Alex", preview.GetRawText());
+        Assert.Equal("signin-recommendation", preview.GetProperty("package").GetProperty("scenarioId").GetString());
+
+        var sub = await Json(await Send(on, "Consultant", HttpMethod.Post, $"{Base}/{caseId}/change-draft", new { submit = true, note = "Please review" }, user: "p3-draft"));
+        Assert.True(sub.GetProperty("submitted").GetBoolean());
+        var crId = sub.GetProperty("requestId").GetString()!;
+        var list = await (await Send(on, "ProductAdmin", HttpMethod.Get, "/api/changes", user: "p3-approver")).Content.ReadAsStringAsync();
+        Assert.Contains(crId, list);
+
+        // Separation of duties is proved in the Core tests; the dev host allows self-approval on purpose.
+        var done = await Send(on, "ProductAdmin", HttpMethod.Post, $"/api/changes/{crId}/decision", new { decision = "approve", comment = "reviewed" }, user: "p3-approver");
+        Assert.Equal(HttpStatusCode.OK, done.StatusCode);
+        Assert.False((await Json(done)).GetProperty("productionChange").GetBoolean());
+
+        var audit = await (await Send(on, "ProductAdmin", HttpMethod.Get, $"{Base}/audit")).Content.ReadAsStringAsync();
+        Assert.Contains("\"action\":\"change-draft\"", audit);
+        Assert.Contains("\"action\":\"device\"", audit);
+        foreach (var leak in new[] { "example.com", "Alex", "203.0.113", "ALEX-LAPTOP" }) Assert.DoesNotContain(leak, audit);
         Assert.Equal(0, on.Llm.Calls);
     }
 }

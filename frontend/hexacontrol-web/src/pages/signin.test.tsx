@@ -52,8 +52,8 @@ describe('Sign-in investigation screen', () => {
     expect(screen.getByText('compliantDevice')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /Report-only policies/ })).toBeInTheDocument()
     expect(screen.getByText('Report-only: block unknown locations (example)')).toBeInTheDocument()
-    expect(screen.getByText(/Diagnosis:/).closest('p')).toHaveTextContent('not available in this release')
-    expect(screen.queryByRole('button', { name: /export|draft|approval/i })).not.toBeInTheDocument()   // later-sprint buttons stay hidden
+    expect(screen.getByText(/Choose a sign-in, then press Analyse/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /draft|approval/i })).not.toBeInTheDocument()   // later-sprint buttons stay hidden
 
     expect(await axe(container, { rules: { 'color-contrast': { enabled: false } } })).toHaveNoViolations()
   })

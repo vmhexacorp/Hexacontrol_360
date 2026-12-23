@@ -1,6 +1,7 @@
 import { useConflicts, usePosture } from '../api/hooks'
 import { QueryBoundary } from '../components/QueryBoundary'
 import { WorkloadGrid } from '../components/WorkloadGrid'
+import { liveGaps } from '../content/exampleData'
 
 export function Posture() {
   const posture = usePosture()
@@ -13,7 +14,7 @@ export function Posture() {
           <p>Click a workload for findings, affected scope and suggested action.</p>
         </div>
         <QueryBoundary query={posture}>
-          {p => <div className="score">{p.prioritizedGaps}<small>Prioritized gaps</small></div>}
+          {p => <div className="score">{liveGaps(p.workloads, p.prioritizedGaps)}<small>Prioritized gaps</small></div>}
         </QueryBoundary>
       </section>
       <QueryBoundary query={posture}>{p => <WorkloadGrid workloads={p.workloads} />}</QueryBoundary>

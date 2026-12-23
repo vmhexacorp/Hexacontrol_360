@@ -2,7 +2,7 @@
 // It mirrors the backend contract and holds the spec's seed values so components never hard-code them.
 // Replace with the real API: nothing else in the UI imports this file except client.ts.
 import { ApiError } from './errors'
-import { resetSignInMock, signInRoute } from './mockSignIn'
+import { resetSignInMock, signInDownload, signInRoute } from './mockSignIn'
 import type {
   AdvisorRequest, AdvisorResult, ApprovalPackage, ChatRequest, ChatResponse, AuditEvent, Conflict, ConnectorHealth, Decision,
   AdvisorAnswer, AnswerBlock, DirectoryEntity, LookupResponse, RowsResponse, AdvisorSuggestion, DecisionResult, Finding, ImpactPreview, Plan, PlanItem, PolicyDraft, Posture, ReadinessReport,
@@ -335,6 +335,10 @@ function devices(req: ChatRequest, now: string): ChatResponse {
 }
 
 const csvCell = (v: string) => { const x = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v; return /[",\n\r]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x }
+
+export function mockDownloadPost(path: string, body: unknown): { blob: Blob; filename: string } {
+  return signInDownload(path, body)
+}
 
 export function mockDownload(path: string): { blob: Blob; filename: string } {
   const m = /^\/advisor\/answers\/([0-9a-f]{24})\/export/.exec(path)
@@ -681,6 +685,7 @@ const mockDetail: Record<string, Partial<Finding>> = {
     recommendedState: 'No high-severity incident open longer than a day.',
     affectedScope: '3 open incidents, none high severity.',
     nextAction: 'Assign owners and classify the open incidents.',
+    businessImpact: 'Unreviewed incidents can mean an attack is already under way.',
     detail: {
       metrics: [{ label: 'Open incidents', value: '3' }, { label: 'High severity', value: '0', tone: 'ok' }],
       breakdowns: [{ title: 'Severity', items: [{ label: 'Medium', count: 3, tone: 'warn' }] }],
@@ -689,12 +694,25 @@ const mockDetail: Record<string, Partial<Finding>> = {
   },
 }
 
+// Design preview (mock mode only): Entra, Defender and Intune count as assessed, Purview and Azure stay Sample, so the
+// Executive page can be shown the way the target design reads. Nothing here reaches a real tenant.
+const mockAssessed: Workload[] = ['entra', 'defender', 'intune']
+// Same sentence shape the live collector writes for the Secure Score finding, so the card's evidence line reads correctly.
+mockDetail['defender-2'] = { status: 'Info', currentState: 'Microsoft Secure Score 74 of 100' }
+mockDetail['intune-1'] = {
+  status: 'Attention',
+  recommendedState: 'Every enrolled device meets the compliance policy.',
+  affectedScope: 'Devices currently reported non-compliant by Intune.',
+  businessImpact: 'Devices that do not meet your rules may be able to reach company data.',
+  nextAction: 'Review the non-compliant devices and agree who fixes them.',
+}
+
 function findings(w: Workload): Finding[] {
   const wl = posture.workloads.find(x => x.workload === w)
   if (!wl) throw new ApiError(404, { title: 'Unknown workload', status: 404 }, 'Unknown workload')
   return wl.facts.map((f, i) => ({
     findingId: `${w}-${i + 1}`, controlId: `${w.toUpperCase()}-MOCK-${i + 1}`, currentState: f,
-    status: 'Sample' as const, source: 'Sample data (mock mode)',
+    status: mockAssessed.includes(w) ? ('Info' as const) : ('Sample' as const), source: 'Sample data (mock mode)',
     ...mockDetail[`${w}-${i + 1}`],
   }))
 }

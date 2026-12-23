@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { axe } from 'vitest-axe'
-import { Executive } from './Executive'
 import { Advisor } from './Advisor'
 import { AdvisorOutput } from '../components/AdvisorOutput'
 import { GuidanceSources, safeMicrosoftUrl } from '../components/GuidanceSources'
@@ -19,23 +18,6 @@ function wrap(ui: React.ReactNode) {
     <QueryClientProvider client={qc}><MemoryRouter>{ui}</MemoryRouter></QueryClientProvider>,
   )
 }
-
-describe('Executive', () => {
-  it('shows the seeded score, and opens a drill-down', async () => {
-    const { container } = wrap(<Executive />)
-    expect(await screen.findByRole('heading', { name: /overall security is/i })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Analyse' })).not.toBeInTheDocument()
-    expect((await screen.findAllByText('72')).length).toBeGreaterThan(0)
-    expect(screen.getByText('Top risks to the business')).toBeInTheDocument()
-
-    const entra = await screen.findByRole('button', { name: /^Who can get in/ })
-    await userEvent.click(entra)
-    const dialog = await screen.findByRole('region', { name: /what we found/i })
-    expect(within(dialog).getByText(/11 permanent privileged-role assignments/)).toBeInTheDocument()
-
-    expect(await axe(container, { rules: { 'color-contrast': { enabled: false } } })).toHaveNoViolations()
-  })
-})
 
 describe('Advisor', () => {
   it('analyses PA-01 and shows readiness, admin review and draft output', async () => {
@@ -459,7 +441,9 @@ describe('Example data note', () => {
     wrap(<Advisor />)
     expect(await screen.findByText(/Using example data for this group/)).toBeInTheDocument()
     expect(screen.getByText('Graph:ScopeGroups:finance')).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: 'Finance users · 126' })).toBeInTheDocument()
+    // Plain words in the dropdown: an example count must not look like a real one, and the raw setting name stays out of it.
+    expect(screen.getByRole('option', { name: 'Finance users · 126 (example numbers)' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Pilot group · 25' })).toBeInTheDocument()
   })
 })
 

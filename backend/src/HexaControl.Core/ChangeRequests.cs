@@ -102,6 +102,18 @@ public sealed class ChangeRequestService(
         catch (UnsupportedScenarioException) { throw new ArgumentException("Unknown scenarioId."); }
 
         var package = BuildPackage(result, draft, impact, engine.CatalogueVersion, demo.IsLive);
+        return Enqueue(oid, name, note, package);
+    }
+
+    /// <summary>
+    /// A package the server built itself (a sign-in recommendation). The caller never supplies package content.
+    /// It goes through the same pending, hash, separation-of-duties and audit rules as every other request.
+    /// </summary>
+    public ChangeRequest SubmitServerPackage(string oid, string name, string? note, ChangePackage package) =>
+        Enqueue(oid, name, Clean(note, 500, "Note"), package);
+
+    private ChangeRequest Enqueue(string oid, string name, string note, ChangePackage package)
+    {
         var hash = HashOf(package);
         var who = Clean(name, 100, "Name");
         var now = clock.GetUtcNow();
